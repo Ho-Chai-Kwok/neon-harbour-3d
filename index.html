@@ -68,7 +68,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#05070c;font-family:sy
 <div class="hud" id="hint"></div>
 <div class="hud" id="xh"></div>
 <div class="hud" id="hurt"></div>
-<div class="hud" id="help"><b>WASD</b> drive / walk · <b>Mouse</b> look (click to lock)<br><b>Shift</b> nitro / sprint · <b>Space</b> handbrake<br><b>E</b> enter/exit car · Star Ferry at piers<br><b>F / Click</b> punch / shoot · <b>1/2</b> weapon<br><b>J</b> taxi fare (in car) · <b>R</b> unstuck · <b>C</b> camera<br><b>H</b> hide this help</div>
+<div class="hud" id="help"><b>WASD</b> drive / walk · <b>Mouse</b> look (click to lock)<br><b>Shift</b> nitro / sprint · <b>Space</b> handbrake<br><b>E</b> enter/exit car · Star Ferry at piers<br><b>F / Click</b> punch / shoot · <b>1/2</b> weapon<br><b>J</b> taxi fare (in car) · <b>R</b> unstuck · <b>C</b> camera<br><b>G</b> graphics sharp/fast · <b>H</b> hide this help</div>
 <div id="fade"></div>
 <div id="load"><div id="loadT">Loading real Hong Kong…</div><small id="loadS">Streaming Google Photorealistic 3D Tiles</small></div>
 
@@ -186,7 +186,7 @@ async function boot(token, test) {
       baseLayerPicker: false, geocoder: false, homeButton: false, sceneModePicker: false,
       navigationHelpButton: false, animation: false, timeline: false, fullscreenButton: false,
       infoBox: false, selectionIndicator: false, baseLayer: false, globe: false,
-      requestRenderMode: false, msaaSamples: 1,
+      requestRenderMode: false, msaaSamples: 4, useBrowserRecommendedResolution: false,
     });
     scene = viewer.scene; window.__viewer = viewer;
     scene.screenSpaceCameraController.enableInputs = false;
@@ -194,10 +194,13 @@ async function boot(token, test) {
     viewer.clock.currentTime = C.JulianDate.fromIso8601('2026-12-16T08:30:00Z');
     viewer.clock.shouldAnimate = true;
     scene.skyAtmosphere.show = true;
+    scene.fog.enabled = false;                      // no haze / smeared distance
+    scene.postProcessStages.fxaa.enabled = true;
+    viewer.resolutionScale = Math.min(2, window.devicePixelRatio || 1); // full Retina sharpness
     if (test) buildTestWorld();
     else {
       $('loadS').textContent = 'Connecting to Cesium ion…';
-      const ts = await C.Cesium3DTileset.fromIonAssetId(2275207, { maximumScreenSpaceError: 8, skipLevelOfDetail: false, dynamicScreenSpaceError: false });
+      const ts = await C.Cesium3DTileset.fromIonAssetId(2275207, { maximumScreenSpaceError: 4, skipLevelOfDetail: false, dynamicScreenSpaceError: false, foveatedScreenSpaceError: false, loadSiblings: true, cullRequestsWhileMoving: false, cacheBytes: 1536 * 1024 * 1024, maximumCacheOverflowBytes: 1024 * 1024 * 1024 });
       scene.primitives.add(ts);
       window.__tileset = ts;
     }
@@ -341,7 +344,7 @@ const player = { x: 0, y: 0, h: 0, head: 0, v: 0, vz: 0, hp: 100, inCar: null, c
 let myCar, cars = [], peds = [], cops = [], trail = [];
 let stars = 0, escapeT = 0, spawnCD = 0, bustT = 0, crimeCD = 0;
 let camHead = 0, camPitch = -0.45, camDist = 24, camMode = 0, lastMouse = -9, shake = 0;
-let weapon = 0, punchCD = 0, mission = null, fare = null, freezeT = 0, now = 0;
+let hiQ = true, weapon = 0, punchCD = 0, mission = null, fare = null, freezeT = 0, now = 0;
 const keys = {};
 let giverEnt, targetEnt, pierEnts = [];
 
@@ -402,6 +405,12 @@ addEventListener('keydown', e => {
   if (k === '2') setWeapon(1);
   if (k === 'f') attack();
   if (k === 'j') startFare();
+  if (k === 'g') { // graphics: sharp <-> fast
+    hiQ = !hiQ;
+    viewer.resolutionScale = hiQ ? Math.min(2, window.devicePixelRatio || 1) : 1;
+    if (window.__tileset) window.__tileset.maximumScreenSpaceError = hiQ ? 4 : 12;
+    toast('Graphics: ' + (hiQ ? 'Sharp' : 'Fast'), 1.5);
+  }
 });
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
