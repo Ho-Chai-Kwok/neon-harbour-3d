@@ -263,7 +263,7 @@ function castTest(x, y, h, e, n, u, maxD) {
   if (u < 0 && h >= 0) best = h / -u;
   for (const b of TBOX) {
     if (b.x1 < x - maxD || b.x0 > x + maxD || b.y1 < y - maxD || b.y0 > y + maxD) continue;
-    if (x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1 && h < b.h) continue; // inside: ignore
+    if (x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1 && h < b.h) return { d: 0, h: b.h }; // inside: solid
     let t0 = 0, t1 = Infinity, ok = true;
     for (const [o, d, lo, hi] of [[x, e, b.x0, b.x1], [y, n, b.y0, b.y1], [h, u, 0, b.h]]) {
       if (Math.abs(d) < 1e-9) { if (o < lo || o > hi) { ok = false; break; } continue; }
@@ -454,10 +454,22 @@ function move(o, dt, foot) {
   const dist = o.v * dt;
   const sg = o.v < 0 ? -1 : 1;
   const fe = Math.sin(o.head) * sg, fn = Math.cos(o.head) * sg;
-  if (Math.abs(dist) > 0.0005) {
-    const L = Math.abs(dist) + (foot ? 0.45 : 2.5);
-    const hit = cast(o.x, o.y, o.h + (foot ? 0.75 : 1.05), fe, fn, 0, L);
-    if (hit) return 'wall';
+  // Wall check: look down at the ground just ahead. A big step up, or no ground at all
+  // (inside a building shell), counts as a wall. If that keeps us pinned, let the car through.
+  if (Math.abs(dist) > 0.0005 && !(o.ghost > now)) {
+    const L = Math.abs(dist) + (foot ? 0.5 : 2.3);
+    const ax = o.x + fe * L, ay = o.y + fn * L;
+    const top = o.h + (foot ? 1.6 : 2.6);
+    let ahead;
+    if (TEST) { const hb = castTest(ax, ay, top, 0, 0, -1, 8); ahead = hb; }
+    else ahead = cast(ax, ay, top, 0, 0, -1, 8);
+    const blocked = ahead === null || (ahead && ahead.h > o.h + (foot ? 0.7 : 1.1));
+    if (blocked) {
+      o.wallT = (o.wallT || 0) + dt;
+      if (o.wallT > 2.5) { o.ghost = now + 0.8; o.wallT = 0; }
+      return 'wall';
+    }
+    o.wallT = 0;
   }
   const nx = o.x + Math.sin(o.head) * dist, ny = o.y + Math.cos(o.head) * dist;
   const g = cast(nx, ny, o.h + (foot ? 1.1 : 1.7), 0, 0, -1, 80);
