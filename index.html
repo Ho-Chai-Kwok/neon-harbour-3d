@@ -197,7 +197,7 @@ async function boot(token, test) {
     if (test) buildTestWorld();
     else {
       $('loadS').textContent = 'Connecting to Cesium ion…';
-      const ts = await C.Cesium3DTileset.fromIonAssetId(2275207, { maximumScreenSpaceError: 12, skipLevelOfDetail: false });
+      const ts = await C.Cesium3DTileset.fromIonAssetId(2275207, { maximumScreenSpaceError: 8, skipLevelOfDetail: false, dynamicScreenSpaceError: false });
       scene.primitives.add(ts);
       window.__tileset = ts;
     }
@@ -340,7 +340,7 @@ const pick = a => a[(Math.random() * a.length) | 0];
 const player = { x: 0, y: 0, h: 0, head: 0, v: 0, vz: 0, hp: 100, inCar: null, color: '#ffffff', pitch: 0 };
 let myCar, cars = [], peds = [], cops = [], trail = [];
 let stars = 0, escapeT = 0, spawnCD = 0, bustT = 0, crimeCD = 0;
-let camHead = 0, camPitch = -0.22, camDist = 12, camMode = 0, lastMouse = -9, shake = 0;
+let camHead = 0, camPitch = -0.45, camDist = 24, camMode = 0, lastMouse = -9, shake = 0;
 let weapon = 0, punchCD = 0, mission = null, fare = null, freezeT = 0, now = 0;
 const keys = {};
 let giverEnt, targetEnt, pierEnts = [];
@@ -396,7 +396,7 @@ addEventListener('keydown', e => {
   if (e.key === ' ') e.preventDefault();
   if (k === 'e') useKey();
   if (k === 'r') unstuck();
-  if (k === 'c') { camMode = (camMode + 1) % 3; camDist = [12, 7, 22][camMode]; }
+  if (k === 'c') { camMode = (camMode + 1) % 3; camDist = [24, 11, 45][camMode]; camPitch = [-0.45, -0.25, -0.6][camMode]; }
   if (k === 'h') $('help').style.display = $('help').style.display === 'none' ? '' : 'none';
   if (k === '1') setWeapon(0);
   if (k === '2') setWeapon(1);
@@ -439,11 +439,14 @@ function cast(x, y, h, e, n, u, maxD) {
   C.Matrix4.multiplyByPointAsVector(ENU, C.Cartesian3.fromElements(e, n, u, tmpD), tmpD);
   C.Cartesian3.normalize(tmpD, tmpD);
   let res;
-  try { res = scene.pickFromRay(new C.Ray(o, tmpD), EX); } catch (err) { return undefined; }
-  if (!res || !res.position) return null;
-  const d = C.Cartesian3.distance(o, res.position);
+  const ray = new C.Ray(o, tmpD);
+  let p = null;
+  try { res = scene.pickFromRay(ray, EX); if (res && res.position) p = res.position; } catch (err) {}
+  if (!p && u < -0.5 && window.__tileset) { try { p = window.__tileset.pick(ray, scene.frameState) || null; } catch (err) {} }
+  if (!p) return null;
+  const d = C.Cartesian3.distance(o, p);
   if (d > maxD) return null;
-  return { d, h: C.Cartographic.fromCartesian(res.position).height };
+  return { d, h: C.Cartographic.fromCartesian(p).height };
 }
 
 // ---------- physics ----------
@@ -459,10 +462,13 @@ function move(o, dt, foot) {
   const nx = o.x + Math.sin(o.head) * dist, ny = o.y + Math.cos(o.head) * dist;
   const g = cast(nx, ny, o.h + (foot ? 1.1 : 1.7), 0, 0, -1, 80);
   o.x = nx; o.y = ny;
-  if (!g) { // no ground under us (not loaded yet, or a drop): fall slowly
-    if (g === null) { o.vz -= 9.8 * dt; o.h += Math.max(o.vz, -6) * dt; }
+  if (!g) { // nothing under us: hold height, and if it lasts, snap back up to street level
+    o.vz = 0; o.noG = (o.noG || 0) + dt;
+    if (o.noG > 1.2 && !o.fixing) { o.fixing = true; streetAt(o).then(h => { if (h != null) o.h = h + 0.4; o.noG = 0; o.fixing = false; }); }
     return 'air';
   }
+  o.noG = 0;
+  if (o.h - g.h > 30) { o.vz = 0; return 'air'; }
   if (o.h - g.h > 0.3) { o.vz -= 9.8 * dt; o.h += o.vz * dt; if (o.h <= g.h) { o.h = g.h; o.vz = 0; } }
   else {
     const slope = Math.abs(dist) > 0.02 ? Math.atan2(g.h - o.h, Math.abs(dist)) * sg : (o.pitch || 0);
@@ -532,11 +538,9 @@ async function teleport(p, keepCar) {
 function unstuck() {
   if (freezeT > 0) return;
   const o = player.inCar || player;
-  if (trail.length > 8) {
-    const t = trail[Math.max(0, trail.length - 8)];
-    o.x = t.x; o.y = t.y; o.h = t.h + 0.8; o.head = t.head; o.v = 0; o.vz = 0;
-    trail.length = Math.max(0, trail.length - 8);
-  } else { o.v = 0; streetAt(o).then(h => { if (h != null) { o.h = h + 0.5; o.vz = 0; } }); }
+  if (trail.length > 8) { const t = trail[Math.max(0, trail.length - 8)]; o.x = t.x; o.y = t.y; o.head = t.head; trail.length = Math.max(0, trail.length - 8); }
+  o.v = 0; o.vz = 0;
+  streetAt(o).then(h => { if (h != null) { o.h = h + 0.5; o.vz = 0; } });
   toast('Unstuck', 1);
 }
 
@@ -916,7 +920,7 @@ function footUpdate(dt) {
   } else {
     player.v = 0; player.bob = 0;
     const g = cast(player.x, player.y, player.h + 1.1, 0, 0, -1, 80);
-    if (g && player.h - g.h > 0.3) { player.vz -= 9.8 * dt; player.h = Math.max(g.h, player.h + player.vz * dt); } else if (g) { player.vz = 0; player.h = lerp(player.h, g.h, 0.3); }
+    if (g && player.h - g.h > 0.3 && player.h - g.h < 30) { player.vz -= 9.8 * dt; player.h = Math.max(g.h, player.h + player.vz * dt); } else if (g) { player.vz = 0; player.h = lerp(player.h, g.h, 0.3); }
   }
 }
 
@@ -926,9 +930,9 @@ function cameraUpdate(dt) {
   if (player.inCar && now - lastMouse > 1.4 && Math.abs(player.inCar.v) > 2) {
     const target = player.inCar.v < -2 ? player.inCar.head + Math.PI : player.inCar.head;
     camHead += angDiff(camHead, target) * Math.min(1, dt * 2.5);
-    camPitch = lerp(camPitch, -0.22, dt * 1.5);
+    camPitch = lerp(camPitch, [-0.45, -0.25, -0.6][camMode], dt * 1.5);
   }
-  const want = player.inCar ? camDist : Math.min(camDist, 6.5);
+  const want = player.inCar ? camDist : camDist * 0.6;
   const th = o.h + (player.inCar ? 1.6 : 1.55);
   // keep the camera out of buildings
   const ce = -Math.sin(camHead) * Math.cos(camPitch), cn = -Math.cos(camHead) * Math.cos(camPitch), cu = -Math.sin(camPitch);
