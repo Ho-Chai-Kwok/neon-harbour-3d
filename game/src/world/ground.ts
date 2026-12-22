@@ -39,7 +39,7 @@ export function asphaltMaterial() {
         c *= 1.0 - 0.45*damp;
         c = mix(c, vec3(0.02,0.022,0.026), pud*0.9);
         gR = mix(0.92, 0.42, damp);
-        gR = mix(gR, 0.03, pud);
+        gR = mix(gR, 0.1, pud);
         diffuseColor.rgb = c;
       }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = gR;');

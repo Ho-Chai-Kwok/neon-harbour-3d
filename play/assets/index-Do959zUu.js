@@ -4616,27 +4616,33 @@ void main() {
             // stained concrete bands between floors
             col *= 0.92 + 0.08*smoothstep(0.0, 0.08, fv);
             bool winRow = fy > 0.0 && y < y1 - 1.2;
-            float wx, wy;
-            if (k > 0.5 && k < 1.5) { wx = step(0.08, bu)*step(bu, 0.92); wy = step(0.22, fv)*step(fv, 0.92); }
-            else { wx = step(0.16, bu)*step(bu, 0.84); wy = step(0.28, fv)*step(fv, 0.86); }
+            // anti-aliased window masks; far away the grid fades to its average so it does not sparkle
+            float aw = clamp(fwidth(fu) * 1.2, 0.002, 0.5), ah = clamp(fwidth(fy) * 1.2, 0.002, 0.5);
+            float x0 = (k > 0.5 && k < 1.5) ? 0.08 : 0.16, x1 = 1.0 - x0;
+            float y0w = (k > 0.5 && k < 1.5) ? 0.22 : 0.28, y1w = (k > 0.5 && k < 1.5) ? 0.92 : 0.86;
+            float wx = smoothstep(x0 - aw, x0 + aw, bu) * (1.0 - smoothstep(x1 - aw, x1 + aw, bu));
+            float wy = smoothstep(y0w - ah, y0w + ah, fv) * (1.0 - smoothstep(y1w - ah, y1w + ah, fv));
+            float far = smoothstep(0.18, 0.45, max(aw, ah));
+            float cover = (x1 - x0) * (y1w - y0w);
+            wx = mix(wx, 1.0, far); wy = mix(wy, cover, far);
             float win = winRow ? wx*wy : 0.0;
             if (k > 2.5) win = 0.0;
-            if (win > 0.5) {
+            if (win > 0.01) {
+              vec3 wall = col;
               float cell = h21(vec2(bi + seed*13.0, fl + seed));
               // glass: dark, slightly reflective; some with curtains / grilles
               vec3 glass = k > 0.5 && k < 1.5 ? vec3(0.10,0.16,0.20) : vec3(0.08,0.09,0.10);
               float curtain = step(0.6, h21(vec2(bi*3.1, fl*7.7+seed)));
               glass = mix(glass, vec3(0.45,0.42,0.36), curtain*0.35);
               // window grilles on tong lau
-              if (k < 0.5 && cell > 0.5) { float gx = (bu-0.16)/0.68; float gr = step(0.9, fract(gx*4.0)) + step(0.92, fract(fv*2.0)); glass = mix(glass, vec3(0.22,0.21,0.2), clamp(gr,0.0,1.0)*0.7); }
-              col = glass;
-              gRough = 0.18; gMetal = 0.3;
+              col = mix(wall, glass, win);
+              gRough = mix(gRough, 0.18, win); gMetal = 0.3 * win;
               // lit rooms at night: warm and cool fluorescent mix, some flicker of TVs
               float lit = step(cell, k > 0.5 && k < 1.5 ? 0.42 : 0.36);
               vec3 lc = cell > 0.33 ? vec3(1.0,0.78,0.50) : vec3(0.75,0.88,1.0);
               if (cell < 0.04) lc = vec3(0.4,0.55,1.0) * (0.7 + 0.3*sin(uTime*7.0 + bi));
               float inside = (0.45 + 0.55*h21(vec2(cell*91.0, bi))) * (0.75 + 0.25*smoothstep(0.0,0.6,fv));
-              gWinEmit = lc * lit * inside * 0.5 * uNight;
+              gWinEmit = lc * lit * inside * 0.5 * uNight * win;
             }
             // street level: dark recess behind the shopfront modules
             if (y < gf + 0.15 && y0 < 0.5) { col = vec3(0.08); gRough = 0.9; gWinEmit = vec3(0.0); }
@@ -4674,7 +4680,7 @@ float fbm(vec2 p){ float s=0.0, a=0.5; for(int i=0;i<4;i++){ s+=a*vnoise(p); p*=
         c *= 1.0 - 0.45*damp;
         c = mix(c, vec3(0.02,0.022,0.026), pud*0.9);
         gR = mix(0.92, 0.42, damp);
-        gR = mix(gR, 0.03, pud);
+        gR = mix(gR, 0.1, pud);
         diffuseColor.rgb = c;
       }`).replace(`#include <roughnessmap_fragment>`,`#include <roughnessmap_fragment>
  roughnessFactor = gR;`)},e}function vj(){let e=new T_({color:9079430,roughness:.85});return e.onBeforeCompile=e=>{e.uniforms.uWet=rj.uWet,e.vertexShader=e.vertexShader.replace(`#include <common>`,`#include <common>

@@ -41,7 +41,7 @@ async def main():
             for name, (pos, look) in CAMS.items():
                 await pg.evaluate(f"""(()=>{{const g=__nh; g.c.sky.tod={tod}; g.c.sky.timeScale=0;
                   g.fixedCam={{pos:new g.THREE.Vector3({pos[0]},{pos[1]},{pos[2]}), look:new g.THREE.Vector3({look[0]},{look[1]},{look[2]})}};
-                  g.c.player.teleport(new g.THREE.Vector3({pos[0]},0.3,{pos[2]}));}})()""")
+                  g.c.player.teleport(new g.THREE.Vector3({pos[0]}+(({pos[0]})-({look[0]}))*0.3,0.3,{pos[2]}+(({pos[2]})-({look[2]}))*0.3));}})()""")
                 await pg.evaluate('__step(6)')
                 await pg.wait_for_timeout(300)
                 await pg.evaluate('__step(2)')
