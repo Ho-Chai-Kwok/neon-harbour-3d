@@ -547,7 +547,7 @@ export class StreetLevel {
     const night = shared.uNight.value;
     this.signals.update(shared.uTime.value);
     this.signMat.emissiveIntensity = 0.25 + 1.05 * night;
-    this.vertSignMat().emissiveIntensity = 0.25 + 0.95 * night;
+    this.vertSignMat().emissiveIntensity = 0.22 + 0.8 * night;
     this.shopMat.emissiveIntensity = 0.12 + 0.5 * night;
     // signal heads
     if (this.sigHeads) {

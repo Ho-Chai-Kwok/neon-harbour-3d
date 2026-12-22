@@ -91,7 +91,7 @@ export function buildSignAtlases(): SignSet {
     });
     vert.draw((ctx, w, h) => {
       const neon = r() < 0.55;
-      ctx.fillStyle = neon ? '#07060a' : ['#d8cdb6', '#b0121a', '#103a7a', '#0e5a2a'][Math.floor(r() * 4)];
+      ctx.fillStyle = neon ? '#07060a' : ['#ada188', '#b0121a', '#103a7a', '#0e5a2a'][Math.floor(r() * 4)];
       ctx.fillRect(0, 0, w, h);
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       const chars = [...tc].slice(0, 5);
@@ -107,7 +107,7 @@ export function buildSignAtlases(): SignSet {
         chars.forEach((c, k) => { ctx.fillText(c, w / 2, 15 + step * (k + 0.5)); });
         ctx.globalAlpha = 1;
       } else {
-        const light = ctx.fillStyle === '#d8cdb6';
+        const light = ctx.fillStyle === '#ada188';
         ctx.fillStyle = light ? '#b3121a' : '#fff6d8';
         chars.forEach((c, k) => { ctx.fillText(c, w / 2, 15 + step * (k + 0.5)); });
       }
