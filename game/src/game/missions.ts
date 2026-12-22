@@ -24,7 +24,7 @@ export class Missions {
   target: THREE.Mesh;
   private tailBus: Vehicle | null = null;
   private tailPath: THREE.Vector3[] = [];
-  private tailNear = 0; private tailFar = 0; private tailT = 0;
+  private tailNear = 0; private tailFar = 0; private tailT = 0; private tailStuck = 0;
   constructor(public g: Game) {
     const mk = (col: number) => {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 40, 20, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(2), transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide }));
@@ -56,6 +56,8 @@ export class Missions {
         { text: 'The alarm is ringing! Get a car and drive the case to the <b>boat west of Tong Mi Road</b>.', target: new THREE.Vector3(-372, 0, 70), radius: 9, time: 150, enter: (gg) => { gg.police.crime(0, gg.c.player.position, 3); gg.hud.toast('警報! ALARM!', 2); } },
       ];
     }
+    // on-foot targets snap to the nearest footway so they are never inside a building
+    for (const st of steps) if (st.target && (st.radius ?? 4) < 6) st.target = g.snapFoot(st.target);
     this.active = { def, steps, i: -1, t: 0 };
     g.hud.toast(`${def.tc}<br><small>${def.en}</small>`, 3);
     this.next();
@@ -128,7 +130,7 @@ export class Missions {
       if (!cur.next.length) break;
       cur = g.graph.lanes[cur.next[Math.floor(Math.random() * cur.next.length)]];
     }
-    this.tailNear = 0; this.tailFar = 0; this.tailT = 0;
+    this.tailNear = 0; this.tailFar = 0; this.tailT = 0; this.tailStuck = 0;
   }
   private tailCheck(g: Game, dt: number): boolean | 'fail' {
     const bus = this.tailBus; if (!bus) return 'fail';
@@ -140,7 +142,11 @@ export class Missions {
     const f = bus.forward(); const yaw = Math.atan2(f.x, f.z);
     let steer = 0;
     if (wp) { let d = Math.atan2(wp.x - pos.x, wp.z - pos.z) - yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); steer = THREE.MathUtils.clamp(d * 1.5, -1, 1); }
-    bus.drive(dt, null, done ? { throttle: 0, steer: 0, brake: 1 } : { throttle: bus.speed > 9 ? 0.1 : 0.55, steer, brake: Math.abs(steer) > 0.7 && bus.speed > 7 ? 0.4 : 0 });
+    // unstick: back up briefly, then hop to the next waypoint if still jammed
+    if (!done && Math.abs(bus.speed) < 0.6) this.tailStuck += dt; else this.tailStuck = Math.max(0, this.tailStuck - dt);
+    if (this.tailStuck > 6 && wp) { const n = this.tailPath[1] ?? wp; bus.placeAt(wp, Math.atan2(n.x - wp.x, n.z - wp.z)); this.tailStuck = 0; }
+    if (this.tailStuck > 2.5) bus.drive(dt, null, { throttle: -0.5, steer: -steer, brake: 0 });
+    else bus.drive(dt, null, done ? { throttle: 0, steer: 0, brake: 1 } : { throttle: bus.speed > 10 ? 0.1 : 0.6, steer, brake: Math.abs(steer) > 0.7 && bus.speed > 7 ? 0.4 : 0 });
     const d = g.focus().distanceTo(pos);
     if (d < 10) this.tailNear += dt; else this.tailNear = Math.max(0, this.tailNear - dt * 0.5);
     if (d > 60) this.tailFar += dt; else this.tailFar = 0;

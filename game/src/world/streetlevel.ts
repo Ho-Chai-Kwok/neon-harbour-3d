@@ -17,7 +17,7 @@ export class StreetLevel {
   signMat!: THREE.MeshStandardMaterial; shopMat!: THREE.MeshStandardMaterial; shutterMat!: THREE.MeshStandardMaterial;
   frameMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
   markMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  textMat!: THREE.MeshStandardMaterial; plateMat!: THREE.MeshStandardMaterial;
+  textMat!: THREE.MeshStandardMaterial; plateMat!: THREE.MeshStandardMaterial; mtrMat?: THREE.MeshStandardMaterial;
   signals: Signals;
   lampPos: THREE.Vector3[] = [];
   lights: THREE.PointLight[] = [];
@@ -51,6 +51,7 @@ export class StreetLevel {
     progress(0.6, 'Street lamps, railings, signals and stops…');
     await new Promise(r => setTimeout(r, 0));
     this.buildFurniture();
+    this.buildBridges();
     progress(1, 'Opening the shutters…');
   }
 
@@ -322,6 +323,33 @@ export class StreetLevel {
     const pm = new THREE.Mesh(plates.build(), this.plateMat);
     this.scene.add(m, pm);
   }
+  // LandsD footbridge centrelines → covered elevated walkways (deck height is assumed; the 2D network has no levels)
+  private buildBridges() {
+    const gb = new GeoBuilder();
+    const deck = new THREE.Color(0.52, 0.52, 0.5), roof = new THREE.Color(0.32, 0.34, 0.36), glass = new THREE.Color(0.16, 0.24, 0.26), steel = new THREE.Color(0.22, 0.22, 0.24);
+    const Y = 5.6;
+    for (const line of this.meta.bridges) {
+      for (let i = 0; i + 1 < line.length; i++) {
+        const a = line[i], b = line[i + 1];
+        const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.5) continue;
+        const d = V((b[0] - a[0]) / L, 0, (b[1] - a[1]) / L), n = V(d.z, 0, -d.x);
+        const mid = V((a[0] + b[0]) / 2, 0, (a[1] + b[1]) / 2);
+        gb.box(mid.clone().setY(Y), d, L + 0.4, 0.55, 3.2, deck);
+        gb.box(mid.clone().setY(Y + 2.9), d, L + 0.4, 0.18, 3.6, roof);
+        for (const sgn of [-1, 1]) {
+          const side = mid.clone().addScaledVector(n, sgn * 1.55);
+          gb.box(side.clone().setY(Y + 0.55), d, L + 0.4, 1.0, 0.12, deck);       // parapet
+          gb.box(side.clone().setY(Y + 1.55), d, L + 0.4, 1.35, 0.04, glass);     // glazing
+          gb.box(side.clone().setY(Y + 2.9), d, L + 0.4, 0.12, 0.14, steel);
+        }
+      }
+      // piers at the ends of each run
+      for (const e of [line[0], line[line.length - 1]]) gb.box(V(e[0], 0, e[1]), V(1, 0, 0), 0.7, Y, 0.7, deck);
+    }
+    if (gb.empty) return;
+    const m = new THREE.Mesh(gb.build(), this.frameMat); m.castShadow = true; m.receiveShadow = true; m.name = 'footbridges';
+    this.scene.add(m);
+  }
   private plate(gb: GeoBuilder, c: THREE.Vector3, dir: number, w: number, h: number, cell: AtlasCell) {
     const ux = Math.cos(dir) * w / 2, uz = Math.sin(dir) * w / 2;
     gb.quad(V(c.x - ux, c.y - h / 2, c.z - uz), V(c.x + ux, c.y - h / 2, c.z + uz), V(c.x + ux, c.y + h / 2, c.z + uz), V(c.x - ux, c.y + h / 2, c.z - uz), [cell.u0, cell.v0, cell.u1, cell.v1]);
@@ -338,10 +366,28 @@ export class StreetLevel {
     const isOpen = (x: number, z: number) => !others.some(b => x > b.minx && x < b.maxx && z > b.minz && z < b.maxz && inPoly(x, z, b.b.p));
     const night = shared.uNight.value > 0.5;
     const up = V(0, 1, 0);
+    const mtr = new GeoBuilder();
     for (const b of ch.data.b) {
       if (b.k === 'open' || b.p.length < 3) continue;
       let ring: V2[] = b.p;
       if (signedArea(ring) < 0) ring = ring.slice().reverse();
+      // MTR station entrances: low LandsD structures named for the station get the red station band
+      if (b.h < 6 && /MTR/i.test(b.ne)) {
+        const cell = this.misc.cells.mtr;
+        for (let i = 0; i < ring.length; i++) {
+          const a = ring[i], c = ring[(i + 1) % ring.length];
+          const L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L < 2) continue;
+          const nx = (c[1] - a[1]) / L, nz = -(c[0] - a[0]) / L, o = 0.04, y0 = b.h - 0.75, y1 = b.h - 0.05;
+          const P = (pt: V2, y: number) => V(pt[0] + nx * o, b.y + y, pt[1] + nz * o);
+          const n = Math.max(1, Math.round(L / 4));
+          for (let k = 0; k < n; k++) {
+            const t0 = k / n, t1 = (k + 1) / n;
+            const A: V2 = [a[0] + (c[0] - a[0]) * t0, a[1] + (c[1] - a[1]) * t0], B: V2 = [a[0] + (c[0] - a[0]) * t1, a[1] + (c[1] - a[1]) * t1];
+            mtr.quad(P(B, y0), P(A, y0), P(A, y1), P(B, y1), [cell.u0, cell.v0, cell.u1, cell.v1]);
+          }
+        }
+        continue;
+      }
       const street = b.y < 0.5;
       const bw = bayWidth(b), fh = floorH(b.k);
       const scaffold = (b.k === 'tonglau' && r() < 0.05);
@@ -462,6 +508,7 @@ export class StreetLevel {
     }
     const add = (gb: GeoBuilder, m: THREE.Material, shadow = false) => { if (gb.empty) return; const mesh = new THREE.Mesh(gb.build(), m); mesh.castShadow = shadow; mesh.receiveShadow = true; grp.add(mesh); };
     add(shop, this.shopMat); add(shut, this.shutterMat); add(frame, this.frameMat, true); add(sign, this.signMat);
+    if (!mtr.empty) { this.mtrMat ??= new THREE.MeshStandardMaterial({ map: this.misc.atlas.tex, emissiveMap: this.misc.atlas.tex, emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.4 }); add(mtr, this.mtrMat); }
     if (!vsign.empty) { const mm = new THREE.Mesh(vsign.build(), this.vertSignMat()); grp.add(mm); }
     if (!nets.empty) grp.add(new THREE.Mesh(nets.build(), netMat));
     const im = (g: THREE.BufferGeometry, m: THREE.Material, list: THREE.Matrix4[], cols?: THREE.Color[]) => {
@@ -499,9 +546,9 @@ export class StreetLevel {
   update(dt: number, cam: THREE.Vector3) {
     const night = shared.uNight.value;
     this.signals.update(shared.uTime.value);
-    this.signMat.emissiveIntensity = 0.3 + 1.3 * night;
-    this.vertSignMat().emissiveIntensity = 0.3 + 1.6 * night;
-    this.shopMat.emissiveIntensity = 0.25 + 0.45 * night;
+    this.signMat.emissiveIntensity = 0.25 + 1.05 * night;
+    this.vertSignMat().emissiveIntensity = 0.25 + 0.95 * night;
+    this.shopMat.emissiveIntensity = 0.12 + 0.5 * night;
     // signal heads
     if (this.sigHeads) {
       const { mesh, items } = this.sigHeads;

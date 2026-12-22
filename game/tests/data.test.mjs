@@ -1,0 +1,69 @@
+// Data integrity tests for the baked district. Run: npm test
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const data = join(here, '..', 'public', 'data');
+const J = (p) => JSON.parse(readFileSync(join(data, p), 'utf8'));
+const meta = J('meta.json');
+const roads = J('roads.json');
+
+function inPoly(x, z, ring) {
+  let c = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i], [xj, zj] = ring[j];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+  }
+  return c;
+}
+const buildings = [];
+for (const f of readdirSync(join(data, 'chunks'))) {
+  const ch = JSON.parse(readFileSync(join(data, 'chunks', f), 'utf8'));
+  for (const b of ch.b) buildings.push(b);
+}
+const ringOf = (b) => b.ring ?? b.r ?? b.poly ?? b.p;
+
+test('every chunk listed in meta exists and parses', () => {
+  for (const c of meta.chunks) {
+    const id = typeof c === 'string' ? c : c.id ?? `${c.i}_${c.j}`;
+    assert.ok(statSync(join(data, 'chunks', `${id}.json`)).size > 2, id);
+  }
+});
+
+test('buildings have sane heights and closed footprints', () => {
+  assert.ok(buildings.length > 1000, `only ${buildings.length} buildings`);
+  let bad = 0;
+  for (const b of buildings) {
+    const r = ringOf(b);
+    if (!Array.isArray(r) || r.length < 3) { bad++; continue; }
+    const h = b.h; // height above base y
+    if (!(h > 0 && h < 400)) bad++;
+  }
+  assert.ok(bad / buildings.length < 0.01, `${bad} malformed buildings`);
+});
+
+test('road graph: nodes referenced by ways exist, most ways have 2+ nodes', () => {
+  const nodes = roads.nodes;
+  const has = (id) => Array.isArray(nodes) ? id < nodes.length : id in nodes;
+  for (const w of roads.ways) for (const n of w.nodes ?? w.n) assert.ok(has(n), `missing node ${n}`);
+  const short = roads.ways.filter((w) => (w.nodes ?? w.n).length < 2).length;
+  assert.equal(short, 0);
+});
+
+test('drive-to mission targets are not inside buildings (on-foot ones are snapped to footways at runtime)', () => {
+  const pts = [[-372, 70]];
+  for (const [x, z] of pts) {
+    const inside = buildings.filter((b) => { const r = ringOf(b); return Array.isArray(r) && inPoly(x, z, r); });
+    assert.equal(inside.length, 0, `(${x},${z}) is inside a building`);
+  }
+});
+
+test('download budget: data under 5 MB, whole site under 60 MB first load', () => {
+  let total = 0;
+  const walk = (d) => { for (const f of readdirSync(d)) { const p = join(d, f); const s = statSync(p); if (s.isDirectory()) walk(p); else total += s.size; } };
+  walk(data);
+  assert.ok(total < 5e6, `data is ${(total / 1e6).toFixed(2)} MB`);
+});

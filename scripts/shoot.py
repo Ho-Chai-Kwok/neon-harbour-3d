@@ -14,6 +14,8 @@ CAMS = {
   'shanghai_st':    ([-146, 1.7, -80], [-128, 6, 20]),
   'nathan_aerial':  ([60, 40, 120], [0, 0, 0]),
 }
+# optional override for ad-hoc checks: CAMS='{"name": [[x,y,z],[lx,ly,lz]]}'  TODS='night'
+if os.environ.get('CAMS'): CAMS = json.loads(os.environ['CAMS'])
 class Q_(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
 def serve():
@@ -37,7 +39,7 @@ async def main():
         load = time.time() - t0
         await pg.evaluate("document.getElementById('menu').classList.add('hidden'); document.getElementById('hud').classList.remove('hidden'); __nh.paused=false;")
         stats = {}
-        for tod, label in ((22.5, 'night'), (13.0, 'day')):
+        for tod, label in [t for t in ((22.5, 'night'), (13.0, 'day')) if t[1] in os.environ.get('TODS', 'night,day')]:
             for name, (pos, look) in CAMS.items():
                 await pg.evaluate(f"""(()=>{{const g=__nh; g.c.sky.tod={tod}; g.c.sky.timeScale=0;
                   g.fixedCam={{pos:new g.THREE.Vector3({pos[0]},{pos[1]},{pos[2]}), look:new g.THREE.Vector3({look[0]},{look[1]},{look[2]})}};

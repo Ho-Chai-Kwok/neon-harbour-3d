@@ -91,7 +91,7 @@ export function buildSignAtlases(): SignSet {
     });
     vert.draw((ctx, w, h) => {
       const neon = r() < 0.55;
-      ctx.fillStyle = neon ? '#07060a' : ['#f6f1e6', '#b0121a', '#103a7a', '#0e5a2a'][Math.floor(r() * 4)];
+      ctx.fillStyle = neon ? '#07060a' : ['#d8cdb6', '#b0121a', '#103a7a', '#0e5a2a'][Math.floor(r() * 4)];
       ctx.fillRect(0, 0, w, h);
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       const chars = [...tc].slice(0, 5);
@@ -107,7 +107,7 @@ export function buildSignAtlases(): SignSet {
         chars.forEach((c, k) => { ctx.fillText(c, w / 2, 15 + step * (k + 0.5)); });
         ctx.globalAlpha = 1;
       } else {
-        const light = ctx.fillStyle === '#f6f1e6';
+        const light = ctx.fillStyle === '#d8cdb6';
         ctx.fillStyle = light ? '#b3121a' : '#fff6d8';
         chars.forEach((c, k) => { ctx.fillText(c, w / 2, 15 + step * (k + 0.5)); });
       }
@@ -200,6 +200,7 @@ export function buildMiscAtlas(streets: { en: string; tc: string }[]) {
     bus: roadText('巴士綫', 'BUS LANE'), slow: roadText('慢', 'SLOW'), keep: roadText('不准停車', 'NO STOPPING'),
     streets: new Map<string, AtlasCell>(),
     stop: a.draw((ctx, w, h) => { ctx.fillStyle = '#d42a2a'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#fff'; ctx.font = F(52); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('巴士站  BUS STOP', w / 2, h / 2); }),
+    mtr: a.draw((ctx, w, h) => { ctx.fillStyle = '#b7202e'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = F(56); ctx.fillText('港鐵  旺角站', w * 0.36, h / 2); ctx.font = F(40, 800); ctx.fillText('MTR', w * 0.83, h / 2); }),
     minibus: a.draw((ctx, w, h) => { ctx.fillStyle = '#1f8a3a'; ctx.fillRect(0, 0, w, h); ctx.fillStyle = '#fff'; ctx.font = F(48); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('專線小巴  MINIBUS', w / 2, h / 2); }),
   };
   for (const s of streets) {

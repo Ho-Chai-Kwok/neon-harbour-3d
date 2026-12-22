@@ -53,8 +53,8 @@ export class Game {
     this.traffic = new Traffic(this.graph, c.phys, c.scene, this.street.signals);
     this.police = new Police(c.phys, c.scene, this.graph);
     this.police.onBusted = () => this.respawn(true);
-    this.missions = new Missions(this);
     for (const d of MISSIONS) d.giver.copy(this.snapFoot(d.giver));
+    this.missions = new Missions(this);
     this.hud = new Hud(this);
     this.c.player.teleport(this.snapFoot(new THREE.Vector3(14, 0, 22)));
     this.load();
@@ -159,7 +159,7 @@ export class Game {
     else c.cam.update(dt, c.input, f);
     c.city.update(c.camera.position);
     c.sky.update(dt, f, c.camera.position);
-    c.R.renderer.toneMappingExposure = 0.8 + 0.25 * (1 - shared.uNight.value);
+    c.R.renderer.toneMappingExposure = 0.8 + 0.1 * (1 - shared.uNight.value);
     this.street.update(dt, c.camera.position);
     this.police.sync(this.t);
     for (const v of this.parked) v.sync(this.t);

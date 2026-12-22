@@ -13,7 +13,7 @@ float fbm(vec2 p){ float s=0.0, a=0.5; for(int i=0;i<4;i++){ s+=a*vnoise(p); p*=
 
 // Asphalt: aggregate, repair patches, tyre polish, wet puddles that turn mirror-like when it rains.
 export function asphaltMaterial() {
-  const m = new THREE.MeshStandardMaterial({ color: 0x2a2a2c, roughness: 0.9, metalness: 0 });
+  const m = new THREE.MeshStandardMaterial({ color: 0x2a2a2c, roughness: 0.9, metalness: 0, envMapIntensity: 0.4 });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uWet = shared.uWet;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n varying vec3 vWP;')
@@ -39,7 +39,7 @@ export function asphaltMaterial() {
         c *= 1.0 - 0.45*damp;
         c = mix(c, vec3(0.02,0.022,0.026), pud*0.9);
         gR = mix(0.92, 0.42, damp);
-        gR = mix(gR, 0.1, pud);
+        gR = mix(gR, 0.2, pud);
         diffuseColor.rgb = c;
       }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = gR;');
@@ -49,7 +49,7 @@ export function asphaltMaterial() {
 
 // Pavement: square concrete flags with joints, kerb stones along the edge, tactile strips are separate decals.
 export function pavementMaterial() {
-  const m = new THREE.MeshStandardMaterial({ color: 0x8a8a86, roughness: 0.85 });
+  const m = new THREE.MeshStandardMaterial({ color: 0x8a8a86, roughness: 0.85, envMapIntensity: 0.5 });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uWet = shared.uWet;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n varying vec3 vWP; varying vec3 vN;')
@@ -67,7 +67,7 @@ export function pavementMaterial() {
           vec2 t = p / 0.4; vec2 f = fract(t); vec2 id = floor(t);
           float joint = step(f.x, 0.035) + step(f.y, 0.035);
           float tone = h21(id);
-          c = mix(vec3(0.50,0.50,0.48), vec3(0.62,0.61,0.58), tone);
+          c = mix(vec3(0.42,0.42,0.40), vec3(0.54,0.53,0.50), tone);
           if (tone > 0.93) c = vec3(0.56,0.44,0.38);        // odd replaced flag
           c *= 1.0 - 0.35*clamp(joint,0.0,1.0);
           c *= 0.82 + 0.18*fbm(p*0.3);                       // dirt / gum

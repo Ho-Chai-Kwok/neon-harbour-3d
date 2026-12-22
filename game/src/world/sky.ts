@@ -82,24 +82,28 @@ export class Sky {
   private makeRain() {
     const N = 6000;
     const pos = new Float32Array(N * 6);
-    const seed = new Float32Array(N * 2);
+    const off = new Float32Array(N * 2);
     for (let i = 0; i < N; i++) {
       const x = (Math.random() - 0.5) * 60, y = Math.random() * 30, z = (Math.random() - 0.5) * 60;
-      pos.set([x, y, z, x + 0.03, y - 0.6, z + 0.02], i * 6);
-      seed.set([Math.random(), Math.random()], i * 2);
+      // both ends share the same base point so the wrap never splits a streak
+      pos.set([x, y, z, x, y, z], i * 6);
+      off.set([0, 1], i * 2);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('aEnd', new THREE.BufferAttribute(off, 1));
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, uniforms: { uTime: shared.uTime, uCam: { value: new THREE.Vector3() }, uRain: shared.uRain, uNight: shared.uNight },
-      vertexShader: `uniform float uTime; uniform vec3 uCam; varying float vA;
+      vertexShader: `uniform float uTime; uniform vec3 uCam; attribute float aEnd; varying float vA;
         void main(){ vec3 p = position; float sp = 22.0;
           p.y = mod(p.y - uTime*sp, 30.0);
           p.x = mod(p.x - uCam.x + 30.0, 60.0) - 30.0 + uCam.x;
           p.z = mod(p.z - uCam.z + 30.0, 60.0) - 30.0 + uCam.z;
-          p.y += uCam.y - 8.0; vA = 1.0;
+          p.y += uCam.y - 8.0;
+          p += vec3(0.02, -0.45, 0.015) * aEnd;
+          float d = distance(p, uCam); vA = smoothstep(1.5, 5.0, d) * (1.0 - smoothstep(22.0, 30.0, d));
           gl_Position = projectionMatrix*viewMatrix*vec4(p,1.0); }`,
-      fragmentShader: `uniform float uRain; uniform float uNight; varying float vA; void main(){ gl_FragColor = vec4(mix(vec3(0.75,0.8,0.9), vec3(0.9,0.75,0.65), uNight), 0.28*uRain); }`,
+      fragmentShader: `uniform float uRain; uniform float uNight; varying float vA; void main(){ gl_FragColor = vec4(mix(vec3(0.75,0.8,0.9), vec3(0.9,0.75,0.65), uNight), 0.2*uRain*vA); }`,
     });
     const r = new THREE.LineSegments(g, m);
     r.frustumCulled = false;
