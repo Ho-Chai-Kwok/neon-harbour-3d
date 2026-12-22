@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Neon Harbour: Mong Kok</title>
+  <script type="module" crossorigin src="./assets/index-ZM5XrzaC.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CkhhBBaJ.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="hud" class="hidden">
+  <div id="alert"></div>
+  <div id="money">$0</div>
+  <div id="health"><i></i></div>
+  <canvas id="minimap" width="220" height="220"></canvas>
+  <div id="street"></div>
+  <div id="mission"></div>
+  <div id="prompt"></div>
+  <div id="toast"></div>
+  <div id="speedo"></div>
+  <div id="perf"></div>
+</div>
+<div id="loading"><div class="brand">霓虹港 <b>NEON HARBOUR</b></div><div class="sub">旺角 Mong Kok</div><div class="bar"><i id="loadbar"></i></div><div id="loadtxt">Loading the district…</div></div>
+<div id="menu" class="hidden">
+  <div class="panel">
+    <div class="brand">霓虹港 <b>NEON HARBOUR</b></div>
+    <div class="sub">旺角 Mong Kok · 750 m × 600 m of real streets</div>
+    <button id="play">Play</button>
+    <div class="row"><label>Graphics</label><select id="q"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></div>
+    <div class="row"><label>Time</label><select id="tod"><option value="22.5">Night</option><option value="18.2">Dusk</option><option value="13">Day</option><option value="cycle">Day/night cycle</option></select></div>
+    <div class="row"><label>Rain</label><select id="rain"><option value="1">On</option><option value="0">Off</option></select></div>
+    <button id="newgame" class="ghost">New game (clear save)</button>
+    <button id="creditsBtn" class="ghost">Credits</button>
+    <a class="ghost link" href="../google/">Optional: Google photoreal 3D view</a>
+    <div class="keys">WASD move · Mouse look · Shift sprint · Space jump/handbrake · E enter/exit vehicle · F punch · M map · J missions · Esc menu · Gamepad supported</div>
+  </div>
+</div>
+<div id="credits" class="hidden"><div class="panel"><h2>Credits &amp; data</h2><div id="creditsBody"></div><button id="creditsClose">Back</button></div></div>
+</body>
+</html>

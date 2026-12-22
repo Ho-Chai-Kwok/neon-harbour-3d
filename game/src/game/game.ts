@@ -1,0 +1,240 @@
+import * as THREE from 'three';
+import type { Meta, Roads, V2 } from '../core/data';
+import type { Physics } from '../core/physics';
+import type { Input } from '../core/input';
+import type { Renderer } from '../render/renderer';
+import { QUALITY, shared, type Quality } from '../render/shared';
+import type { City } from '../world/city';
+import type { Sky } from '../world/sky';
+import type { Player, OrbitCam } from './player';
+import { StreetLevel } from '../world/streetlevel';
+import { Hud } from '../ui/hud';
+import { Crowd } from '../world/crowd';
+import { RoadGraph, Traffic } from '../vehicles/traffic';
+import { Vehicle } from '../vehicles/vehicle';
+import { Police } from './police';
+import { Missions, MISSIONS } from './missions';
+import { Audio } from './audio';
+
+export interface Ctx {
+  scene: THREE.Scene; camera: THREE.PerspectiveCamera; R: Renderer; phys: Physics; city: City; meta: Meta;
+  roads: Roads; foot: V2[][]; sky: Sky; input: Input; player: Player; cam: OrbitCam;
+}
+
+const STATION = new THREE.Vector3(-30, 0, -285);   // fictional police station, north end of Nathan Road
+const HOSPITAL = new THREE.Vector3(48, 0, 270);    // fictional clinic, south end
+
+export class Game {
+  street!: StreetLevel; hud!: Hud; crowd!: Crowd; graph!: RoadGraph; traffic!: Traffic; police!: Police; missions!: Missions;
+  audio = new Audio();
+  paused = true;
+  t = 0;
+  fixedCam: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
+  stats = { fps: 0, calls: 0, tris: 0, geos: 0, tex: 0 };
+  showPerf = new URLSearchParams(location.search).has('perf');
+  money = 500;
+  health = 100;
+  playerCar: Vehicle | null = null;
+  parked: Vehicle[] = [];
+  private lastCarSpeed = 0;
+  private saveT = 0;
+  private punchT = 0;
+  constructor(public c: Ctx) {}
+  focus() { return this.playerCar ? this.playerCar.position : this.c.player.position; }
+  playerHeading() { return this.playerCar ? this.playerCar.yaw : this.c.player.yaw; }
+  async init(progress: (f: number, t: string) => void) {
+    const c = this.c;
+    this.street = new StreetLevel(c.scene, c.meta, c.roads, c.city);
+    await this.street.init(progress);
+    c.city.detailBuilder = (ch) => this.street.buildChunkDetail(ch);
+    progress(0.9, 'Traffic, minibuses and people…');
+    this.crowd = new Crowd(c.scene, c.foot, c.meta, this.street.signals);
+    this.graph = new RoadGraph(c.roads, this.street.signals);
+    this.traffic = new Traffic(this.graph, c.phys, c.scene, this.street.signals);
+    this.police = new Police(c.phys, c.scene, this.graph);
+    this.police.onBusted = () => this.respawn(true);
+    this.missions = new Missions(this);
+    for (const d of MISSIONS) d.giver.copy(this.snapFoot(d.giver));
+    this.hud = new Hud(this);
+    this.c.player.teleport(this.snapFoot(new THREE.Vector3(14, 0, 22)));
+    this.load();
+    // two parked taxis near the start
+    const sp = c.player.position;
+    for (const off of [10, -12]) {
+      const ln = this.graph.nearestLane(sp.clone().add(new THREE.Vector3(0, 0, off)), 40);
+      if (ln) { const p = new THREE.Vector3(), d = new THREE.Vector3(); this.graph.sample(ln.lane, ln.s, p, d); this.parked.push(new Vehicle(c.phys, c.scene, 'taxi', p, Math.atan2(d.x, d.z))); }
+    }
+    this.crowd.onHit = () => { this.audio.hit(); this.police.crime(1, this.focus(), 1); };
+    this.applySettings();
+    this.hud.showMenu(true);
+    addEventListener('pointerdown', () => this.audio.start());
+  }
+  snapFoot(p: THREE.Vector3) {
+    let best = p, bd = 1e9;
+    for (const n of this.crowd.nodes) { const d = n.p.distanceToSquared(p); if (d < bd && n.e.some(e => !e.road)) { bd = d; best = n.p; } }
+    return best.clone();
+  }
+  applySettings() {
+    const q = (localStorage.getItem('nh-quality') as Quality) || this.c.R.quality;
+    if (q !== this.c.R.quality) this.c.R.setQuality(q);
+    const Q = QUALITY[q];
+    this.c.city.viewDist = Q.viewDist;
+    this.c.city.detailDist = q === 'low' ? 110 : q === 'medium' ? 160 : 220;
+    this.traffic.max = Q.cars;
+    const tod = localStorage.getItem('nh-tod') || '22.5';
+    if (tod === 'cycle') { this.c.sky.timeScale = 1; } else { this.c.sky.timeScale = 0; this.c.sky.tod = parseFloat(tod); }
+    this.c.sky.raining = (localStorage.getItem('nh-rain') ?? '1') === '1';
+  }
+  // --------------------------------------------------------------- save / load
+  save() {
+    const p = this.focus();
+    try { localStorage.setItem('nh-save', JSON.stringify({ money: this.money, done: [...this.missions.done], pos: [p.x, p.z], health: this.health })); } catch { /* private mode */ }
+  }
+  load() {
+    try {
+      const s = JSON.parse(localStorage.getItem('nh-save') || 'null');
+      if (!s) return;
+      this.money = s.money ?? 500; this.health = s.health ?? 100;
+      for (const d of s.done ?? []) this.missions.done.add(d);
+      if (s.pos) this.c.player.teleport(this.snapFoot(new THREE.Vector3(s.pos[0], 0, s.pos[1])));
+    } catch { /* ignore broken save */ }
+  }
+  respawn(busted: boolean) {
+    const fee = Math.round(this.money * (busted ? 0.1 : 0.08));
+    this.money -= fee;
+    if (this.playerCar) this.exitCar(true);
+    this.police.clear();
+    if (this.missions.active) this.missions.fail(busted ? 'You were arrested.' : 'You were wasted.');
+    this.health = 100;
+    this.c.player.teleport(this.snapFoot(busted ? STATION : HOSPITAL));
+    this.hud.toast(busted ? `被捕 BUSTED<br><small>Bail -$${fee}</small>` : `入院 WASTED<br><small>Clinic bill -$${fee}</small>`, 4);
+    this.save();
+  }
+  // --------------------------------------------------------------- vehicles
+  private tryEnterCar() {
+    const p = this.c.player.position;
+    let best: Vehicle | null = null, bd = 6;
+    for (const v of this.parked) { const d = v.position.distanceTo(p); if (d < bd && !v.wrecked) { bd = d; best = v; } }
+    if (!best) {
+      for (const u of this.police.units) if (u.v.position.distanceTo(p) < 4.2) { best = u.v; this.police.units = this.police.units.filter(x => x !== u); this.parked.push(best); this.police.crime(2, p, 3); break; }
+    }
+    if (!best) {
+      const t = this.traffic.nearest(p, 4.5);
+      if (t) {
+        const r = this.traffic.take(t);
+        best = new Vehicle(this.c.phys, this.c.scene, r.type, r.pos, r.yaw);
+        this.parked.push(best);
+        this.police.crime(1, p, 1);
+        this.hud.toast('偷車 Car stolen', 1.5);
+      }
+    }
+    if (!best) return;
+    this.playerCar = best; best.driver = 'player';
+    this.lastCarSpeed = best.speed;
+    this.c.player.setVisible(false);
+    this.c.cam.dist = Math.max(6, best.spec.L * 1.35);
+  }
+  exitCar(force = false) {
+    const v = this.playerCar; if (!v) return;
+    if (!force && Math.abs(v.speed) > 6) return;
+    const side = new THREE.Vector3(1, 0, 0).applyQuaternion(v.mesh.quaternion).multiplyScalar(v.spec.W / 2 + 0.8);
+    const p = v.position.add(side); p.y = 0.3;
+    this.c.player.teleport(p);
+    this.c.player.setVisible(true);
+    v.driver = null;
+    this.playerCar = null;
+    this.c.cam.dist = 4.5;
+  }
+  // --------------------------------------------------------------- frame
+  update(dt: number) {
+    const c = this.c;
+    c.input.poll();
+    this.t += dt;
+    if (c.input.was('Escape', 'PadStart')) this.hud.showMenu(!this.paused);
+    if (c.input.was('KeyM')) this.hud.bigMap = !this.hud.bigMap;
+    if (!this.paused) this.simulate(dt);
+    const f = this.focus();
+    if (this.fixedCam) { c.camera.position.copy(this.fixedCam.pos); c.camera.lookAt(this.fixedCam.look); }
+    else if (this.playerCar) c.cam.update(dt, c.input, f, { dist: c.cam.dist, height: this.playerCar.spec.H * 0.9, follow: this.playerCar.yaw + Math.PI });
+    else c.cam.update(dt, c.input, f);
+    c.city.update(c.camera.position);
+    c.sky.update(dt, f, c.camera.position);
+    c.R.renderer.toneMappingExposure = 0.8 + 0.25 * (1 - shared.uNight.value);
+    this.street.update(dt, c.camera.position);
+    this.police.sync(this.t);
+    for (const v of this.parked) v.sync(this.t);
+    this.hud.blips = [
+      ...this.police.units.map(u => ({ x: u.v.position.x, z: u.v.position.z, color: Math.floor(this.t * 4) % 2 ? '#ff3040' : '#3060ff', size: 4 })),
+      ...this.missions.blips(),
+    ];
+    this.hud.searchArea = this.police.searching ? { x: this.police.lastKnown.x, z: this.police.lastKnown.z, r: this.police.searchR } : null;
+    this.hud.setAlert(this.police.level, this.police.searching);
+    this.hud.setMoney(this.money);
+    this.hud.setHealth(this.playerCar ? Math.min(this.health, this.playerCar.health) : this.health);
+    this.hud.setSpeed(this.playerCar ? Math.abs(this.playerCar.speed) * 3.6 : null);
+    this.hud.update(dt);
+    c.input.endFrame();
+  }
+  private simulate(dt: number) {
+    const c = this.c;
+    const inp = c.input;
+    c.player.camYaw = c.cam.yaw + Math.PI;
+    this.hud.prompt('');
+    if (inp.was('KeyE', 'PadY') && !this.missions.nearGiver(c.player.position)) { if (this.playerCar) this.exitCar(); else this.tryEnterCar(); }
+    if (this.playerCar) {
+      const v = this.playerCar;
+      v.drive(dt, inp);
+      if (inp.was('KeyH')) this.audio.horn();
+      if (inp.was('KeyR')) v.reset();
+      const dv = Math.abs(v.speed - this.lastCarSpeed);
+      if (dv > 5 && dt < 0.06) { v.damage(dv * 2.2); this.health -= dv * 0.6; this.audio.hit(); }
+      this.lastCarSpeed = v.speed;
+      if (Math.abs(v.speed) > 4) { const front = v.position.addScaledVector(v.forward(), v.spec.L / 2); this.crowd.hitAt(front, 1.6); }
+      for (const u of this.police.units) if (u.v.position.distanceTo(v.position) < v.spec.L * 0.7 && Math.abs(v.speed) > 7) this.police.crime(1, v.position, 2);
+      const t = v.body.translation();
+      c.player.body.setNextKinematicTranslation({ x: t.x, y: t.y + 3, z: t.z });
+    } else {
+      c.player.update(dt, inp);
+      this.punchT -= dt;
+      if ((inp.was('KeyF') || inp.mouseClicked || inp.was('PadX')) && this.punchT <= 0) {
+        this.punchT = 0.5;
+        const front = c.player.position.clone().add(new THREE.Vector3(Math.sin(c.player.yaw) * 0.9, 1, Math.cos(c.player.yaw) * 0.9));
+        this.crowd.hitAt(front, 1.2);
+        c.player.rig.armR.rotation.x = -1.6;
+      }
+      const near = this.parked.some(v => v.position.distanceTo(c.player.position) < 6) || !!this.traffic.nearest(c.player.position, 4.5);
+      if (near) this.hud.prompt('Press E to drive');
+    }
+    c.phys.step(dt);
+    const f = this.focus();
+    this.traffic.playerObstacles = [f, ...this.police.units.map(u => u.v.position), ...this.parked.map(v => v.position)];
+    this.traffic.update(dt, f);
+    const dangers = this.playerCar && Math.abs(this.playerCar.speed) > 5 ? [{ p: f, v: this.playerCar.forward(), r: 9 }] : [];
+    this.crowd.update(dt, f, dangers, QUALITY[c.R.quality].peds);
+    const ps = this.playerCar ? Math.abs(this.playerCar.speed) : c.player.speed;
+    this.police.update(dt, f, ps);
+    this.missions.update(dt);
+    if (this.health <= 0) this.respawn(false);
+    this.health = Math.min(100, this.health + dt * 0.5);
+    this.saveT += dt;
+    if (this.saveT > 10) { this.saveT = 0; this.save(); }
+    this.updateStreetName(f);
+    this.updateAudio(f);
+  }
+  private lastStreet = -1;
+  private updateStreetName(p: THREE.Vector3) {
+    if (this.t - this.lastStreet < 0.5) return;
+    this.lastStreet = this.t;
+    let best: { en: string; tc: string } | null = null, bd = 45;
+    for (const l of this.c.meta.labels) { const d = Math.hypot(l.p[0] - p.x, l.p[1] - p.z); if (d < bd) { bd = d; best = l; } }
+    this.hud.setStreet(best?.tc ?? '旺角', best?.en ?? 'Mong Kok');
+  }
+  private updateAudio(p: THREE.Vector3) {
+    let nearC: 'go' | 'flash' | 'stop' | null = null, nd = 99;
+    for (const sc of this.street.signals.crossings) { const d = Math.hypot(sc.mid[0] - p.x, sc.mid[1] - p.z); if (d < nd) { nd = d; nearC = this.street.signals.ped(sc); } }
+    const crowd = this.crowd.peds.filter(q => q.pos.distanceTo(p) < 30).length;
+    const traffic = this.traffic.cars.filter(q => q.pos.distanceTo(p) < 60).length;
+    this.audio.update({ engine: this.playerCar ? Math.abs(this.playerCar.speed) : null, rain: this.c.sky.raining ? 1 : 0, crowd, traffic, siren: this.police.units.length ? 1 : 0, crossing: nearC, crossingDist: nd });
+  }
+  afterRender(_dt: number) { this.hud.perf(); }
+}
