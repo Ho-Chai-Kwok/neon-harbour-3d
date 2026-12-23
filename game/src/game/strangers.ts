@@ -66,6 +66,8 @@ export class Strangers {
   }
   private beg(p: Ped) {
     const g = this.g;
+    if (p.begged) { g.dialog.say(p.name, '頭先俾咗你喇！<br><small>I already gave you something. Go away.</small>', p.pos); return; }
+    p.begged = true;
     if (p.tough && Math.random() < 0.5) { this.insult(p); return; }
     if (Math.random() < 0.4) { const n = 5 + Math.round(Math.random() * 25); g.money += n; g.audio.cash(); g.dialog.say(p.name, `拎去啦，唔好再跟住我。<br><small>Here, $${n}. Now stop following me.</small>`, p.pos); }
     else { const b = pick(BRUSH_OFF); g.dialog.say(p.name, `${b[0]}<br><small>${b[1]}</small>`, p.pos); }

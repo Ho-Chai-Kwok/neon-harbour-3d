@@ -81,8 +81,6 @@ export class Combat {
         if (d.melee) this.melee(d);
         else if (this.aiming || d.id !== 'fist') this.shoot(d);
       }
-      // pose
-      if (this.aiming && !d.melee) { player.rig.armR.rotation.x = -Math.PI / 2 + g.c.cam.pitch * 0.8; player.rig.armL.rotation.x = d.id === 'pistol' ? -1.3 : -1.45; }
       this.robbery(dt);
     }
     this.updatePickups(dt);
@@ -93,6 +91,13 @@ export class Combat {
     g.hud.setWeapon(this.def, this.def.melee ? null : this.ammo[this.current] ?? 0, this.aiming);
   }
 
+  /** aiming pose: called after the player's walk animation so it isn't overwritten */
+  pose() {
+    const g = this.g, rig = g.c.player.rig, d = this.def;
+    if (!this.aiming || d.melee || g.playerCar) return;
+    rig.armR.rotation.set(-Math.PI / 2 - g.c.cam.pitch * 0.8, 0, 0);
+    rig.armL.rotation.set(d.id === 'pistol' ? -1.35 : -1.5, 0, d.id === 'pistol' ? -0.35 : -0.15);
+  }
   private melee(d: WeaponDef) {
     const g = this.g, pl = g.c.player;
     this.cool = d.rate;

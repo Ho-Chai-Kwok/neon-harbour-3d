@@ -33,7 +33,9 @@ export class Police {
   update(dt: number, player: THREE.Vector3, playerSpeed: number) {
     const want = this.level === 0 ? 0 : Math.min(5, this.level);
     // spawn units on lanes away from the player
-    if (this.units.length < want && Math.random() < dt * 0.8) this.spawn(player);
+    // where the police think the player is: the real position only while they can see them
+    const anchor = this.seenAgo < 2 ? player : this.lastKnown;
+    if (this.units.length < want && Math.random() < dt * 0.8) this.spawn(anchor);
     while (this.units.length > want && this.units.length) { this.units.pop()!.v.dispose(this.scene); }
     if (this.level === 0) { this.searchR = 0; this.officers.update(dt, 0, player, this.playerInCar, () => {}); return; }
     // officers on foot (their line of sight counts too)
@@ -111,9 +113,10 @@ export class Police {
       // recovery: flipped, repeatedly stuck, wrecked or lagging far behind while out of sight
       u.flip = u.v.upsideDown() ? u.flip + dt : 0;
       if (u.stuck > 2.5) u.stuckTotal += dt; else u.stuckTotal = Math.max(0, u.stuckTotal - dt * 0.2);
-      const dp = pos.distanceTo(player);
-      u.far = dp > 150 && this.seenAgo > 1 ? u.far + dt : 0;
-      if (dp > 60 && (u.flip > 2 || u.stuckTotal > 5 || u.far > 6 || u.v.wrecked)) this.relocate(u, player);
+      const dp = pos.distanceTo(player), da = pos.distanceTo(anchor);
+      u.far = da > 150 ? u.far + dt : 0;
+      // out-of-sight recovery is placed around the last known position, never around a hidden player
+      if (dp > 60 && (u.flip > 2 || u.stuckTotal > 5 || u.far > 6 || u.v.wrecked)) this.relocate(u, anchor);
     }
     // busted: police right next to a stopped player
     // busted: police (car or officer) right next to a stopped player, and only at low alert in a car

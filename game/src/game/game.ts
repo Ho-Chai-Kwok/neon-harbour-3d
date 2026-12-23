@@ -204,20 +204,23 @@ export class Game {
   update(dt: number) {
     const c = this.c;
     c.input.poll();
-    this.t += dt;
     if (this.dialog.open && c.input.was('Escape')) { this.dialog.close(); c.input.pressed.delete('Escape'); }
     if (c.input.was('Escape', 'PadStart')) { if (this.hud.fullMap || this.hud.jobsOpen) { this.hud.toggleFullMap(false); this.hud.toggleJobs(false); } else this.hud.showMenu(!this.paused); }
     if (c.input.was('KeyM')) this.hud.toggleFullMap();
     if (c.input.was('KeyJ')) this.hud.toggleJobs();
-    if (!this.paused) this.simulate(dt);
+    // the full map and job list pause the game (M / J / Esc still work)
+    const overlay = this.hud.fullMap || this.hud.jobsOpen;
+    const running = !this.paused && !overlay;
+    if (running) { this.t += dt; this.simulate(dt); }
+    const sdt = running ? dt : 0;   // world clock (sky, signs) stands still too
     const f = this.focus();
     if (this.fixedCam) { c.camera.position.copy(this.fixedCam.pos); c.camera.lookAt(this.fixedCam.look); }
     else if (this.playerCar) c.cam.update(dt, c.input, f, { dist: c.cam.dist, height: this.playerCar.spec.H * 0.9, follow: this.playerCar.yaw + Math.PI });
     else c.cam.update(dt, c.input, f, this.combat.aiming ? { dist: 2.3, height: 1.55, shoulder: 0.55 } : {});
     if (!this.interiors.inside) c.city.update(c.camera.position);
-    c.sky.update(dt, f, c.camera.position);
-    c.R.renderer.toneMappingExposure = 0.8 + 0.1 * (1 - shared.uNight.value);
-    this.street.update(dt, c.camera.position);
+    c.sky.update(sdt, f, c.camera.position);
+    c.R.renderer.toneMappingExposure = this.interiors?.inside ? 0.85 : 0.8 + 0.1 * (1 - shared.uNight.value);
+    this.street.update(sdt, c.camera.position);
     this.police.sync(this.t);
     for (const v of this.parked) v.sync(this.t);
     this.hud.blips = [
@@ -266,6 +269,7 @@ export class Game {
       c.player.body.setNextKinematicTranslation({ x: t.x, y: t.y + 3, z: t.z });
     } else {
       c.player.update(dt, this.dialog.open ? NO_INPUT : inp);
+      this.combat.pose();
       const near = !inside && (this.parked.some(v => v.position.distanceTo(c.player.position) < 6) || !!this.traffic.nearest(c.player.position, 4.5));
       if (near && !this.hud.hasPrompt()) this.hud.prompt('Press E to drive');
       // traffic that doesn't stop in time

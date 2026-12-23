@@ -16,11 +16,11 @@ export interface Place {
 const W = 9, D = 13, H = 3.4;   // room size (x, z, height)
 
 const PLACES: Omit<Place, 'origin' | 'peds' | 'robbedAt'>[] = [
-  { id: 'cafe', kind: 'cafe', tc: '福星冰室', en: 'Fook Sing Cafe', door: new THREE.Vector3(106, 0, -64), wall: 0x9fd8c4, floor: ['#d8d2c4', '#7a3a2a'], staff: 'Auntie Mei 美姐', till: 650,
+  { id: 'cafe', kind: 'cafe', tc: '福星冰室', en: 'Fook Sing Cafe', door: new THREE.Vector3(110, 0, -82), wall: 0x9fd8c4, floor: ['#d8d2c4', '#7a3a2a'], staff: 'Auntie Mei 美姐', till: 650,
     items: [{ tc: '奶茶', en: 'Milk tea', price: 18, hp: 20 }, { tc: '菠蘿油', en: 'Pineapple bun with butter', price: 16, hp: 25 }, { tc: '餐蛋麵', en: 'Spam and egg noodles', price: 38, hp: 60 }, { tc: '凍檸茶', en: 'Iced lemon tea', price: 20, hp: 20 }] },
   { id: 'store', kind: 'store', tc: '好運便利店', en: 'Ho Wan 24h Mart', door: new THREE.Vector3(22, 0, 34), wall: 0xf2f2ee, floor: ['#e6e6e6', '#c8c8c8'], staff: 'Kelvin 阿Kel', till: 480,
     items: [{ tc: '魚蛋', en: 'Curry fish balls', price: 15, hp: 15 }, { tc: '能量飲品', en: 'Energy drink', price: 14, hp: 15 }, { tc: '急救包', en: 'First-aid kit', price: 90, hp: 60 }] },
-  { id: 'hardware', kind: 'hardware', tc: '大興五金', en: 'Tai Hing Hardware', door: new THREE.Vector3(-106, 0, -52), wall: 0xd8cfb8, floor: ['#9a9a92', '#7c7c74'], staff: 'Mr Tse 謝生', till: 520,
+  { id: 'hardware', kind: 'hardware', tc: '大興五金', en: 'Tai Hing Hardware', door: new THREE.Vector3(-96, 0, -92), wall: 0xd8cfb8, floor: ['#9a9a92', '#7c7c74'], staff: 'Mr Tse 謝生', till: 520,
     items: [{ tc: '棒球棍', en: 'Baseball bat', price: 250, weapon: 'bat' }, { tc: '牛肉刀', en: 'Kitchen knife', price: 180, weapon: 'knife' }, { tc: '膠紙', en: 'Duct tape (does nothing)', price: 12 }] },
   { id: 'mahjong', kind: 'mahjong', tc: '雀友麻雀館', en: 'Jeuk Yau Mahjong Parlour', door: new THREE.Vector3(-196, 0, -108), wall: 0x7a2a2a, floor: ['#3a2a22', '#2a1c16'], staff: 'Old Ghost 老鬼', till: 1500,
     items: [{ tc: '手槍', en: 'Pistol + 24 rounds', price: 1800, weapon: 'pistol', ammo: 24 }, { tc: '霰彈槍', en: 'Shotgun + 12 shells', price: 3500, weapon: 'shotgun', ammo: 12 }, { tc: '衝鋒槍', en: 'SMG + 90 rounds', price: 5200, weapon: 'smg', ammo: 90 },
@@ -118,7 +118,7 @@ export class Interiors {
     this.populate(p);
     this.fade(() => {
       this.inside = p;
-      this.amb.intensity = 1.6;
+      this.amb.intensity = 1.15; g.c.sky.indoor = true;
       g.c.player.teleport(p.origin.clone().add(new THREE.Vector3(0, 0.05, D / 2 - 2)));
       g.c.cam.yaw = 0; g.c.cam.dist = Math.min(g.c.cam.dist, 3);
       this.rainWas = g.c.sky.raining; g.c.sky.raining = false;
@@ -129,7 +129,7 @@ export class Interiors {
   /** leave immediately (respawn) */
   forceOut() {
     const p = this.inside; if (!p) return;
-    this.inside = null; this.amb.intensity = 0; this.g.c.sky.raining = this.rainWas;
+    this.inside = null; this.amb.intensity = 0; this.g.c.sky.indoor = false; this.g.c.sky.raining = this.rainWas;
     for (const x of p.peds) this.g.crowd.remove(x);
     p.peds = []; p.cashier = undefined; if (p.built) p.built.visible = false;
   }
@@ -137,7 +137,7 @@ export class Interiors {
     const g = this.g, p = this.inside; if (!p) return;
     this.fade(() => {
       this.inside = null;
-      this.amb.intensity = 0;
+      this.amb.intensity = 0; g.c.sky.indoor = false;
       g.c.player.teleport(p.door.clone());
       g.c.sky.raining = this.rainWas;
       for (const x of p.peds) g.crowd.remove(x);
@@ -173,7 +173,7 @@ export class Interiors {
   private build(p: Place) {
     const g = this.g, o = p.origin;
     const gr = new THREE.Group(); gr.position.copy(o);
-    const lit = (color: number | string, e = 0.38, rough = 0.7) => new THREE.MeshStandardMaterial({ color, roughness: rough, emissive: new THREE.Color(color), emissiveIntensity: e });
+    const lit = (color: number | string, e = 0.38, rough = 0.7) => new THREE.MeshStandardMaterial({ color, roughness: rough, emissive: new THREE.Color(color), emissiveIntensity: e * 0.75 });
     const box = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number, collide = true) => {
       const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); me.position.set(x, y + h / 2, z); me.castShadow = false; me.receiveShadow = true; gr.add(me);
       if (collide) g.c.phys.addBox({ x: o.x + x, y: o.y + y + h / 2, z: o.z + z }, w / 2, h / 2, d / 2);
@@ -191,7 +191,7 @@ export class Interiors {
     // doorway glow (the street outside)
     const door = new THREE.Mesh(new THREE.PlaneGeometry(1.6, H - 0.9), new THREE.MeshBasicMaterial({ color: 0x1a2a44 }));
     door.position.set(0, (H - 0.9) / 2, D / 2 - 0.02); door.rotation.y = Math.PI; gr.add(door);
-    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D).rotateX(Math.PI / 2), lit(0xf0f0ea, 0.45)); ceil.position.y = H; gr.add(ceil);
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D).rotateX(Math.PI / 2), lit(0xe8e6de, 0.22)); ceil.position.y = H; gr.add(ceil);
     for (let z = -D / 2 + 2; z < D / 2 - 1; z += 3) box(1.6, 0.05, 0.18, new THREE.MeshBasicMaterial({ color: 0xffffff }), 0, H - 0.06, z, false);
     // counter at the back
     const counterM = lit(p.kind === 'mahjong' ? 0x3a2418 : 0xb8b0a0, 0.3);

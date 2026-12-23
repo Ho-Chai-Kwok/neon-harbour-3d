@@ -3,6 +3,8 @@ import { shared } from '../render/shared';
 
 // Day/night cycle, humid night default: orange light-polluted sky, haze, rain, wet streets.
 export class Sky {
+  /** player is inside a shop */
+  indoor = false;
   dome: THREE.Mesh;
   sun = new THREE.DirectionalLight(0xffffff, 2.5);
   hemi = new THREE.HemisphereLight(0x9fb5d0, 0x3a3530, 0.6);
@@ -131,6 +133,13 @@ export class Sky {
     this.fog.density = this.raining ? 0.0042 : 0.0026;
     this.scene.environment = day > 0.5 ? this.envDay : this.envNight;
     this.scene.environmentIntensity = 0.35 + 0.65 * day;
+    if (this.indoor) {
+      // shops and restaurants get the same light at noon and midnight
+      this.sun.intensity = 0; this.sun.castShadow = false;
+      this.hemi.intensity = 0.3; this.hemi.color.setRGB(0.6, 0.6, 0.62); this.hemi.groundColor.setRGB(0.2, 0.18, 0.16);
+      this.scene.environment = this.envNight; this.scene.environmentIntensity = 0.35;
+      this.fog.color.set(0x2b1d18);
+    }
     shared.uRain.value = this.raining ? 0.8 : 0;
     shared.uWet.value = THREE.MathUtils.clamp(shared.uWet.value + (this.raining ? dt * 0.05 : -dt * 0.01), 0.15, 1);
     this.rain.visible = this.raining;

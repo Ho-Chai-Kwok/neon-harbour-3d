@@ -83,6 +83,20 @@ Not done here: steps 3–5 of the report (danger and purpose, a bigger map, new 
 - **Nine jobs (J):** the original three plus Debt Collection, Turf War, Midnight Run (checkpoint race), Night Shift (three taxi fares), Cash Van (stop an armoured van, grab the bags, lose four stars) and Loose End (a hit on a man with two bodyguards).
 - Everything is invented and stylised: no gore, no real people, no GTA names or assets.
 
+## Retest fixes (23 December 2026, evening)
+
+| Problem | Fix | Checked |
+|---|---|---|
+| Turf War close to unwinnable | Three waves of two, walking in from 30–40 m; gang hits are softer (bat 9, knife 11, fists 5, ×0.7 in this job) with a wind-up and 1.3–1.8 s between swings | Standing still: first hit after 7–9 s, survived 22–24 s (was dead in ~3 s) |
+| Midnight Run had almost no clock | One race clock starts at the first checkpoint and runs to the finish (25 s + route length ÷ 13 m/s) | Idling after checkpoint 1 fails the race after 76 s |
+| Two actions on one key | Tai Hing Hardware's door moved 40 m away from The Tail's marker, the cafe door away from Rush Delivery's; jobs ignore an E press already used by a door | Nearest door-to-marker distance now 18.6 m; E at the hardware door only enters the shop |
+| Gun arm doesn't lift when aiming | Aiming pose applied after the walk animation | Right arm at −1.69 rad (raised) while walking and aiming |
+| Shops washed out by day | Indoors: no sun, fixed sky light, fixed exposure, softer fill | Cafe looks the same at 13:00 and 22:30 |
+| Unlimited begging | Each person can be asked once | 30 asks of one person paid at most once |
+| Loose End in the wrong place | Target and text now at Langham Place's Argyle Street side | Spawn point 40 m from the Langham Place block centre |
+| Getaway still hard | Police cars are only spawned or re-placed around where they last saw you, never around a hidden player | Escaping 220 m out of sight cleared 3 stars at 6 of 6 spots in 45–86 s, no arrests |
+| No pause on job list or map | Game clock, police, traffic and timers stop while either is open | Clock and police cars frozen with M or J open, resume on close |
+
 ## Known limitations (honest)
 
 - The official LandsD 3D Visualisation Map glTF (textured buildings) and the LandsD 3D Tiles API could not be reached from the build environment, so sheet IDs were **not** looked up and buildings are extruded from real footprints and heights with procedural facades. If you download the right sheets yourself, `scripts/build_district.py` is the place to swap them in.

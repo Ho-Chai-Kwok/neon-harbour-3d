@@ -17,7 +17,7 @@ interface Ped {
   id: number; kind: PedKind; dead: boolean; deadT: number;
   /** off-network movement target (chase, flee, scripted walk) */ goal: THREE.Vector3 | null; goalRun: boolean;
   fleeFrom: THREE.Vector3 | null; handsUp: number; hostile: number; attackT: number; swing: number;
-  cash: number; tough: boolean; talked: boolean; armed: 'none' | 'bat' | 'knife'; pinned: boolean; name: string; sit: boolean; free: boolean;
+  cash: number; tough: boolean; talked: boolean; armed: 'none' | 'bat' | 'knife'; pinned: boolean; name: string; sit: boolean; free: boolean; begged: boolean; dmgScale: number;
 }
 
 const NAMES = ['Ah Keung 阿強', 'Ah Ming 阿明', 'Mrs Chan 陳太', 'Uncle Lam 林伯', 'Ah Fai 阿輝', 'Wing 阿榮', 'May 阿美', 'Kit 阿傑', 'Fong 阿芳', 'Ah Sam 阿森', 'Mr Ho 何生', 'Siu Ling 小玲'];
@@ -78,7 +78,7 @@ export class Crowd {
       alive: true, edge: e, fwd: e.a === n, s: 0, speed: base, base, pos: pos.clone(), yaw: 0, phase: this.r() * 6, look: 0, flee: 0, down: 0,
       waiting: false, offset: (this.r() - 0.5) * 2.2, hp: 2, slot, id: this.nextId++, kind, dead: false, deadT: 0, goal: null, goalRun: false,
       fleeFrom: null, handsUp: 0, hostile: 0, attackT: 0, swing: 0, cash: Math.round(10 + this.r() * this.r() * 300), tough: this.r() < 0.12,
-      talked: false, armed: 'none', pinned: false, name: NAMES[Math.floor(this.r() * NAMES.length)], sit: false, free: false,
+      talked: false, armed: 'none', pinned: false, name: NAMES[Math.floor(this.r() * NAMES.length)], sit: false, free: false, begged: false, dmgScale: 1,
     };
     this.paint(slot);
     if (kind === 'gang') { this.paint(slot, new THREE.Color(0x111111), new THREE.Color(0x0b0b0b)); p.tough = true; p.hp = 3; p.armed = this.r() < 0.6 ? 'bat' : 'knife'; p.cash = 80 + Math.round(this.r() * 200); }
@@ -142,11 +142,11 @@ export class Crowd {
         const toP = this.player.clone().sub(p.pos); toP.y = 0;
         const dist = toP.length();
         if (dist > 45) { p.hostile = 0; }
-        else if (dist > 1.25) this.walkTo(p, this.player, dt, 4.6);
+        else if (dist > 1.25) { this.walkTo(p, this.player, dt, 4.6); p.attackT = Math.max(p.attackT, 0.5 + this.r() * 0.7); }
         else {
           p.yaw = Math.atan2(toP.x, toP.z); p.look = 0;
           p.attackT -= dt;
-          if (p.attackT <= 0) { p.attackT = 1.0; p.swing = 0.35; this.onAttackPlayer?.(p, p.armed === 'bat' ? 14 : p.armed === 'knife' ? 18 : 7); }
+          if (p.attackT <= 0) { p.attackT = 1.3 + this.r() * 0.5; p.swing = 0.35; this.onAttackPlayer?.(p, (p.armed === 'bat' ? 9 : p.armed === 'knife' ? 11 : 5) * p.dmgScale); }
         }
         p.swing = Math.max(0, p.swing - dt);
         continue;
