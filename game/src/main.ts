@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MISSIONS } from './game/missions';
 import { loadMeta, loadRoads, loadSkyline, loadFootways } from './core/data';
 import { Physics } from './core/physics';
 import { Input } from './core/input';
@@ -52,7 +53,7 @@ async function boot() {
   await game.init((f, t) => setLoad(0.75 + f * 0.25, t));
   setLoad(1, 'Ready');
   $('loading').classList.add('hidden');
-  (window as unknown as { __nh: unknown }).__nh = Object.assign(game, { THREE });
+  (window as unknown as { __nh: unknown }).__nh = Object.assign(game, { THREE, missionsDefs: MISSIONS });
 
   let last = performance.now();
   const loop = () => {
