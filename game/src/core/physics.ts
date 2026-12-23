@@ -59,6 +59,13 @@ export class Physics {
     }
     this.chunkBodies.set(key, body);
   }
+  /** static box collider (interiors); centre, half sizes, rotation about y */
+  addBox(c: { x: number; y: number; z: number }, hx: number, hy: number, hz: number, rotY = 0) {
+    const body = this.world.createRigidBody(this.R.RigidBodyDesc.fixed().setTranslation(c.x, c.y, c.z)
+      .setRotation({ x: 0, y: Math.sin(rotY / 2), z: 0, w: Math.cos(rotY / 2) }));
+    this.world.createCollider(this.R.ColliderDesc.cuboid(hx, hy, hz).setCollisionGroups(groups(G.WORLD, 0xffff)), body);
+    return body;
+  }
   step(dt: number) {
     this.world.timestep = Math.min(dt, 1 / 30);
     this.world.step();

@@ -72,6 +72,17 @@ From the playtest report, steps 1 and 2 of its recommended order:
 
 Not done here: steps 3–5 of the report (danger and purpose, a bigger map, new character models) are new features rather than fixes.
 
+## Open-world update (23 December 2026)
+
+- **Combat:** fists, bat, knife, pistol, SMG and shotgun. Right-click (or Ctrl) to aim over the shoulder with a crosshair, left-click to attack or fire, Q or 1–6 to switch. Bullets hit people, police officers and cars; headshots do more damage. Gunfire makes the street panic.
+- **People can die and fight back:** pedestrians fall and stay down, sometimes drop cash, and scream; tough ones get up and come back at you. Gangs hang about on four corners and attack together if you start something or point a gun at them.
+- **Crime and police:** assault and gunfire with witnesses give 1 star, a robbery 1, a shop hold-up 2, a killing 2+, killing an officer 3+. Patrol cars now drop officers on foot: at 1–2 stars they run in to arrest you, at 3+ they keep their distance and shoot. Busted means bail and losing your guns; wasted means a clinic bill.
+- **Robbery:** aim a gun at someone for half a second and they put their hands up; press E to take their wallet. Do it to a shopkeeper and you empty the till (once every five minutes per shop).
+- **Enterable places (E at the green ring):** Fook Sing Cafe (milk tea, pineapple buns, noodles: restores health), Ho Wan 24h Mart (snacks, first-aid kit), Tai Hing Hardware (bat, knife), Jeuk Yau Mahjong Parlour (Old Ghost sells guns and ammo), Granny's Wonton Noodles.
+- **Strangers:** press E next to anyone to talk. Choices: ask if they need help, ask for change, insult them, leave. Some ask a favour: catch a bag snatcher, find a lost cat, run an envelope, collect a debt, or give someone a lift to the clinic.
+- **Nine jobs (J):** the original three plus Debt Collection, Turf War, Midnight Run (checkpoint race), Night Shift (three taxi fares), Cash Van (stop an armoured van, grab the bags, lose four stars) and Loose End (a hit on a man with two bodyguards).
+- Everything is invented and stylised: no gore, no real people, no GTA names or assets.
+
 ## Known limitations (honest)
 
 - The official LandsD 3D Visualisation Map glTF (textured buildings) and the LandsD 3D Tiles API could not be reached from the build environment, so sheet IDs were **not** looked up and buildings are extruded from real footprints and heights with procedural facades. If you download the right sheets yourself, `scripts/build_district.py` is the place to swap them in.

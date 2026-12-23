@@ -14,6 +14,8 @@ export class Player {
   vel = new THREE.Vector3();
   yaw = 0;
   camYaw = 0; camPitch = 0.12; camDist = 4.2;
+  /** when aiming: face this way and strafe */
+  aimYaw: number | null = null;
   grounded = false;
   health = 100;
   inVehicle: unknown = null;
@@ -39,17 +41,20 @@ export class Player {
   setVisible(v: boolean) { this.rig.root.visible = v; this.collider.setEnabled(v); }
   update(dt: number, input: Input) {
     const fwd = input.moveY, side = input.moveX;
-    const run = input.sprint;
+    const run = input.sprint && this.aimYaw === null;
     const target = (run ? 6.2 : 2.6);
     const dir = new THREE.Vector3();
     if (fwd || side) {
       const s = Math.sin(this.camYaw), c = Math.cos(this.camYaw);
       dir.set(side * c - fwd * s, 0, -side * s - fwd * c).normalize();
       // facing follows movement direction (camera relative)
-      const want = Math.atan2(dir.x, dir.z);
-      let d = want - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
-      this.yaw += d * Math.min(1, dt * 12);
+      if (this.aimYaw === null) {
+        const want = Math.atan2(dir.x, dir.z);
+        let d = want - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+        this.yaw += d * Math.min(1, dt * 12);
+      }
     }
+    if (this.aimYaw !== null) { let d = this.aimYaw - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, dt * 20); }
     const hv = new THREE.Vector3(this.vel.x, 0, this.vel.z);
     hv.lerp(dir.multiplyScalar(target), Math.min(1, dt * (this.grounded ? 10 : 2)));
     this.vel.x = hv.x; this.vel.z = hv.z;
@@ -76,7 +81,7 @@ export class OrbitCam {
   yaw = Math.PI; pitch = 0.15; dist = 4.5; height = 1.6;
   private cur = new THREE.Vector3();
   constructor(public cam: THREE.PerspectiveCamera, public phys: Physics) {}
-  update(dt: number, input: Input, target: THREE.Vector3, opts: { dist?: number; height?: number; follow?: number } = {}) {
+  update(dt: number, input: Input, target: THREE.Vector3, opts: { dist?: number; height?: number; follow?: number; shoulder?: number } = {}) {
     this.yaw -= (input.mouseDX * 0.0025 + input.lookX * dt * 0.2);
     this.pitch = THREE.MathUtils.clamp(this.pitch + input.mouseDY * 0.002 + input.lookY * dt * 0.2, -0.45, 1.2);
     this.dist = THREE.MathUtils.clamp(this.dist + input.wheel * 0.004, 2.2, 14);
@@ -87,12 +92,13 @@ export class OrbitCam {
     }
     const dist = opts.dist ?? this.dist, h = opts.height ?? this.height;
     const focus = target.clone(); focus.y += h;
+    if (opts.shoulder) focus.add(new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw)).multiplyScalar(opts.shoulder));
     const off = new THREE.Vector3(Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), Math.cos(this.yaw) * Math.cos(this.pitch));
     const hit = this.phys.rayHit(focus, off, dist + 0.3);
     const d = hit !== null ? Math.max(0.6, hit - 0.3) : dist;
     const want = focus.clone().addScaledVector(off, d);
     if (want.y < 0.3) want.y = 0.3;
-    this.cur.lerp(want, this.cur.lengthSq() === 0 ? 1 : Math.min(1, dt * 14));
+    this.cur.lerp(want, this.cur.lengthSq() === 0 || want.distanceTo(this.cur) > 30 ? 1 : Math.min(1, dt * 14));
     this.cam.position.copy(this.cur);
     this.cam.lookAt(focus);
   }

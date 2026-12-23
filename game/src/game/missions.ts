@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Game } from './game';
 import { Vehicle } from '../vehicles/vehicle';
 import type { Lane } from '../vehicles/traffic';
+import type { Ped } from '../world/crowd';
 
 // Three original missions. Locations are real Mong Kok streets; businesses and people are invented.
 export interface MissionDef { id: string; tc: string; en: string; giver: THREE.Vector3; pay: number; brief: string }
@@ -13,10 +14,22 @@ export const MISSIONS: MissionDef[] = [
     brief: 'A red minibus driver owes Uncle Wing money. Follow him in a car and see where he goes. Not too close.' },
   { id: 'getaway', tc: '塘尾道走佬', en: 'Tong Mi Road Getaway', giver: new THREE.Vector3(-150, 0, 80), pay: 3000,
     brief: 'Grab the case from the pawnshop on Shanghai Street. The alarm will bring the police: steal a car, shake them off, then hand the case to the van waiting on Tong Mi Road.' },
+  { id: 'debt', tc: '收數', en: 'Debt Collection', giver: new THREE.Vector3(40, 0, -110), pay: 900,
+    brief: 'Fat Kwan runs a phone stall on Tung Choi Street and owes the boss. Go and remind him. Use your fists if he argues.' },
+  { id: 'turf', tc: '劏場', en: 'Turf War', giver: new THREE.Vector3(-176, 0, -126), pay: 2500,
+    brief: 'The Shanghai Street crew moved onto our corner. Old Ghost hands you a pistol. Clear them out.' },
+  { id: 'race', tc: '飆車', en: 'Midnight Run', giver: new THREE.Vector3(150, 0, 40), pay: 1500,
+    brief: 'Get a car and hit every checkpoint before the clock runs out. Red lights are a suggestion.' },
+  { id: 'taxi', tc: '的士夜更', en: 'Night Shift', giver: new THREE.Vector3(10, 0, -40), pay: 900,
+    brief: 'A cabbie needs his night shift covered. Grab a red taxi and get three fares where they are going.' },
+  { id: 'van', tc: '解款車', en: 'Cash Van', giver: new THREE.Vector3(-60, 0, -210), pay: 6000,
+    brief: 'An armoured van does its rounds at midnight. Stop it, grab the cash bags and lose the police.' },
+  { id: 'hit', tc: '清理門戶', en: 'Loose End', giver: new THREE.Vector3(120, 0, 160), pay: 4000,
+    brief: 'A man who talked to the police is walking around Mong Kok with two bodyguards. Make sure he stops talking.' },
 ];
 
 type Step = { text: string; target?: THREE.Vector3; radius?: number; time?: number; check?: (g: Game, dt: number) => boolean | 'fail'; enter?: (g: Game) => void;
-  /** target steps: only complete when this holds; otherwise show `notYet` */ require?: (g: Game) => boolean; notYet?: string };
+  /** target steps: only complete when this holds; otherwise show `notYet` */ require?: (g: Game) => boolean; notYet?: string; inCar?: boolean };
 
 export class Missions {
   active: { def: MissionDef; steps: Step[]; i: number; t: number; fail?: string } | null = null;
@@ -65,6 +78,54 @@ export class Missions {
           require: (gg) => !!gg.playerCar && gg.police.level === 0, notYet: 'The van won\'t open up while you have police on you, or on foot.' },
       ];
     }
+    else if (def.id === 'debt') {
+      steps = [
+        { text: 'Find <b>Fat Kwan</b> at his stall on Tung Choi Street.', target: new THREE.Vector3(70, 0, -170), radius: 6,
+          enter: () => { /* spawned on arrival */ } },
+        { text: 'Fat Kwan is making a run for it! <b>Knock him down.</b>', time: 90, enter: (gg) => { const k = this.spawnPed(gg, gg.focus(), 'mark', 4); if (k) { k.name = 'Fat Kwan 肥坤'; k.speed = k.base = 4.6; k.cash = 400; } },
+          check: (gg) => { const k = this.peds[0]; if (!k) return 'fail'; if (k.dead || k.down > 0) { gg.combat.dropCash(k.pos, k.cash, 'Fat Kwan pays up'); k.cash = 0; return true; } if (k.pos.distanceTo(gg.focus()) > 140) { this.fail('He got away.'); return 'fail'; } return false; } },
+      ];
+    } else if (def.id === 'turf') {
+      steps = [
+        { text: 'Go to the <b>Shanghai Street</b> corner.', target: new THREE.Vector3(-146, 0, 38), radius: 8,
+          enter: (gg) => { if (!gg.combat.owned.has('pistol')) gg.combat.give('pistol', 24); else gg.combat.give('pistol', 12); gg.hud.toast('手槍 Pistol <small>+ ammo</small>', 1.6); } },
+        { text: 'Take out the <b>Shanghai Street crew</b>.', time: 150,
+          enter: (gg) => { for (let i = 0; i < 6; i++) { const m = this.spawnPed(gg, gg.focus().clone().add(new THREE.Vector3(Math.cos(i) * 12, 0, Math.sin(i) * 12)), 'gang', 3); if (m) m.hostile = 120; } },
+          check: () => this.peds.length > 0 && this.peds.every(p => p.dead || !p.alive) },
+      ];
+    } else if (def.id === 'race') {
+      steps = [{ text: 'Get into a car.', check: (gg) => !!gg.playerCar }];
+      const cps = this.routePoints(g, 1300, 9);
+      cps.forEach((q, i) => steps.push({ text: `Checkpoint <b>${i + 1}/${cps.length}</b> 檢查站`, target: q, radius: 11, time: i === 0 ? 100 : undefined, inCar: true }));
+    } else if (def.id === 'taxi') {
+      steps = [{ text: 'Get into a <b>red taxi</b> (the urban taxi).', check: (gg) => gg.playerCar?.type === 'taxi' }];
+      for (let i = 0; i < 3; i++) {
+        const pick = this.nodeNear(g, 80, 220), drop = this.nodeNear(g, 160, 330);
+        steps.push({ text: `Fare ${i + 1}/3: pick up the passenger (blue marker), and stop next to them.`, target: pick, radius: 8, inCar: true,
+          require: (gg) => !!gg.playerCar && Math.abs(gg.playerCar.speed) < 3, notYet: 'Slow down so they can get in.' });
+        steps.push({ text: `Fare ${i + 1}/3: take them to the yellow marker. Don't scare them.`, target: drop, radius: 9, time: 70, inCar: true,
+          enter: (gg) => gg.hud.toast('上車 <small>Passenger in</small>', 1), require: (gg) => !!gg.playerCar && Math.abs(gg.playerCar.speed) < 4, notYet: 'Stop to let them out.' });
+      }
+    } else if (def.id === 'van') {
+      steps = [
+        { text: 'The <b>cash van</b> (white dot) is on its round. Stop it: shoot it or ram it until it breaks down.', time: 180,
+          enter: (gg) => this.spawnVanRun(gg), check: (gg, dt) => this.vanCheck(gg, dt) },
+        { text: 'Grab the <b>cash bags</b>.', time: 30, check: () => this.bagTaken,
+          enter: (gg) => { const v = this.cashVan!; const bag = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.3, 0.3), new THREE.MeshStandardMaterial({ color: 0x3a6a3a, emissive: 0x103010 }));
+            this.bagTaken = false; gg.combat.dropItem(v.position.clone().add(new THREE.Vector3(v.forward().z * 2.2, 0, -v.forward().x * 2.2)), bag, 'Cash bags', () => { this.bagTaken = true; gg.police.crime(2, gg.focus(), 4); gg.hud.toast('$$$ <small>4 stars!</small>', 1.5); }); } },
+        { text: '<b>Lose the police.</b>', time: 300, check: (gg) => gg.police.level === 0 },
+      ];
+    } else if (def.id === 'hit') {
+      steps = [
+        { text: 'Find the <b>informer</b> and his bodyguards around Langham Place.', target: new THREE.Vector3(40, 0, -200), radius: 25,
+          enter: (gg) => { const at = gg.snapFoot(new THREE.Vector3(40, 0, -200)); const t = this.spawnPed(gg, at, 'mark', 3); if (t) { t.name = 'The informer 二五仔'; t.speed = 1.3; }
+            for (let i = 0; i < 2; i++) { const b = this.spawnPed(gg, at.clone().add(new THREE.Vector3(i ? 1.5 : -1.5, 0, 1)), 'gang', 4); if (b) { b.name = 'Bodyguard'; b.armed = 'bat'; } } } },
+        { text: 'Take out <b>the informer</b> (red dot). His bodyguards will fight.', time: 150,
+          enter: (gg) => { for (const b of this.peds.slice(1)) b.hostile = 90; gg.hud.toast('動手！ <small>Now!</small>', 1.2); },
+          check: () => !!this.peds[0]?.dead },
+        { text: '<b>Lose the police.</b>', time: 240, check: (gg) => gg.police.level === 0 },
+      ];
+    }
     // on-foot targets snap to the nearest footway so they are never inside a building
     for (const st of steps) if (st.target && (st.radius ?? 4) < 6) st.target = g.snapFoot(st.target);
     // drive-to targets sit on the nearest drivable lane
@@ -104,6 +165,9 @@ export class Missions {
     this.van = new Vehicle(g.c.phys, g.c.scene, 'van', q, Math.atan2(d.x, d.z));
   }
   private cleanup() {
+    for (const q of this.peds) q.pinned = false;
+    this.peds = [];
+    if (this.cashVan) { if (!this.cashVan.wrecked && this.g.playerCar !== this.cashVan) this.cashVan.dispose(this.g.c.scene); this.cashVan = null; }
     if (this.van) { this.van.dispose(this.g.c.scene); this.van = null; }
     this.active = null; this.target.visible = false;
     if (this.tailBus) { this.tailBus.dispose(this.g.c.scene); this.tailBus = null; }
@@ -122,12 +186,15 @@ export class Missions {
     if (s.time) { a.t -= dt; if (a.t <= 0) return this.fail('Out of time.'); }
     g.hud.mission(`<b>${a.def.tc} · ${a.def.en.toUpperCase()}</b>${s.text}${s.time ? `<br>⏱ ${Math.ceil(a.t)}s` : ''}`);
     if (s.target && g.focus().distanceTo(new THREE.Vector3(s.target.x, g.focus().y, s.target.z)) < (s.radius ?? 4)) {
-      if (!s.require || s.require(g)) { g.audio.ding(); this.next(); return; }
+      if (s.inCar && !g.playerCar) g.hud.prompt('You need to be in a car.');
+      else if (!s.require || s.require(g)) { g.audio.ding(); this.next(); return; }
       if (s.notYet) g.hud.prompt(s.notYet);
     }
     if (s.check) { const r = s.check(g, dt); if (r === 'fail') return; if (r) this.next(); }
     if (this.tailBus) this.tailBus.sync(g.t);
     if (this.van) { this.van.drive(dt, null, { throttle: 0, steer: 0, brake: 1 }); this.van.sync(g.t); }
+    if (this.cashVan && this.vanStopped) { this.cashVan.drive(dt, null, { throttle: 0, steer: 0, brake: 1 }); }
+    if (this.cashVan) this.cashVan.sync(g.t);
   }
   blips() {
     const out: { x: number; z: number; color: string; size?: number; square?: boolean }[] = [];
@@ -136,8 +203,78 @@ export class Missions {
       const s = this.active.steps[this.active.i];
       if (s?.target) out.push({ x: s.target.x, z: s.target.z, color: '#ffd23f', size: 6 });
       if (this.tailBus) { const p = this.tailBus.position; out.push({ x: p.x, z: p.z, color: '#ff4040', size: 4.5 }); }
+      if (this.cashVan) { const p = this.cashVan.position; out.push({ x: p.x, z: p.z, color: '#ffffff', size: 5 }); }
+      for (const q of this.peds) if (!q.dead && q.alive) out.push({ x: q.pos.x, z: q.pos.z, color: q.kind === 'gang' ? '#c060ff' : '#ff4040', size: 4 });
     }
     return out;
+  }
+  vehicles() { return [this.tailBus, this.van, this.cashVan].filter((v): v is Vehicle => !!v); }
+  private peds: Ped[] = [];
+  private spawnPed(g: Game, at: THREE.Vector3, kind: 'mark' | 'gang', hp: number) {
+    const p = g.crowd.spawnAt(at, kind, true);
+    if (p) { p.hp = hp; p.tough = true; this.peds.push(p); }
+    return p;
+  }
+  private nodeNear(g: Game, minD: number, maxD: number) {
+    const f = g.focus();
+    const ls = g.graph.coreLanes.filter(L => { const d = L.pts[0].distanceTo(f); return d > minD && d < maxD && L.len > 20; });
+    const L = ls.length ? ls[Math.floor(Math.random() * ls.length)] : g.graph.coreLanes[0];
+    const q = new THREE.Vector3(), d = new THREE.Vector3(); g.graph.sample(L, L.len / 2, q, d); return q;
+  }
+  /** random drive along the lane graph; returns `n` evenly spaced checkpoints over ~`len` metres */
+  private routePoints(g: Game, len: number, n: number) {
+    const path = this.randomRoute(g, g.focus(), len);
+    const cum = [0]; for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + path[i].distanceTo(path[i - 1]));
+    const total = cum[cum.length - 1], out: THREE.Vector3[] = [];
+    for (let k = 1; k <= n; k++) { const s = total * k / n; let i = 1; while (i < cum.length - 1 && cum[i] < s) i++; out.push(path[i].clone()); }
+    return out;
+  }
+  private randomRoute(g: Game, near: THREE.Vector3, len: number) {
+    const pool = g.graph.coreLanes.filter(L => L.cls !== 'derived' && L.pts[0].distanceTo(near) < 60 && L.len > 15);
+    let best: THREE.Vector3[] = [], bestLen = -1;
+    for (let t = 0; t < 20 && bestLen < len; t++) {
+      let cur = (pool.length ? pool : g.graph.coreLanes)[Math.floor(Math.random() * (pool.length || g.graph.coreLanes.length))];
+      const path: THREE.Vector3[] = []; let L = 0;
+      for (let k = 0; k < 60 && L < len; k++) {
+        path.push(...cur.pts.map(q => q.clone())); L += cur.len;
+        const opts = cur.next.filter(j => g.graph.lanes[j].twoWay < 0 || g.graph.lanes[j].twoWay !== cur.twoWay);
+        const nx = opts.length ? opts : cur.next; if (!nx.length) break;
+        cur = g.graph.lanes[nx[Math.floor(Math.random() * nx.length)]];
+      }
+      if (L > bestLen) { bestLen = L; best = path; }
+    }
+    return best;
+  }
+  // ---------------------------------------------------------- cash van
+  private cashVan: Vehicle | null = null;
+  private vanPath: THREE.Vector3[] = [];
+  private vanStopped = false; private bagTaken = false; private vanStuck = 0;
+  private spawnVanRun(g: Game) {
+    const f = g.focus();
+    const ls = g.graph.coreLanes.filter(L => L.cls !== 'derived' && L.pts[0].distanceTo(f) > 60 && L.pts[0].distanceTo(f) < 130 && L.len > 15);
+    const L = ls.length ? ls[Math.floor(Math.random() * ls.length)] : g.graph.coreLanes[0];
+    this.vanPath = this.randomRoute(g, L.pts[0], 3000);
+    const a = this.vanPath[0], b = this.vanPath[1] ?? a.clone().add(new THREE.Vector3(0, 0, 1));
+    this.cashVan = new Vehicle(g.c.phys, g.c.scene, 'van', a.clone(), Math.atan2(b.x - a.x, b.z - a.z));
+    this.cashVan.health = 260;   // armoured
+    this.vanStopped = false; this.vanStuck = 0;
+  }
+  private vanCheck(g: Game, dt: number): boolean | 'fail' {
+    const v = this.cashVan; if (!v) return 'fail';
+    if (v.health < 90 || v.wrecked) { this.vanStopped = true; g.hud.toast('解款車停咗！ <small>The van is down</small>', 1.4); return true; }
+    if (g.playerCar === v) { this.fail('That\'s not how you rob a van.'); return 'fail'; }
+    const pos = v.position;
+    while (this.vanPath.length > 1 && pos.distanceTo(this.vanPath[0]) < 6) this.vanPath.shift();
+    if (this.vanPath.length <= 1) { this.fail('The van finished its round.'); return 'fail'; }
+    const wp = this.vanPath[0], f = v.forward();
+    let d = Math.atan2(wp.x - pos.x, wp.z - pos.z) - Math.atan2(f.x, f.z); d = Math.atan2(Math.sin(d), Math.cos(d));
+    const steer = THREE.MathUtils.clamp(d * 1.5, -1, 1);
+    // once attacked the driver floors it
+    const flee = v.health < 250;
+    if (Math.abs(v.speed) < 0.6) this.vanStuck += dt; else this.vanStuck = Math.max(0, this.vanStuck - dt);
+    if (this.vanStuck > 2.5 && this.vanStuck < 4) v.drive(dt, null, { throttle: -0.6, steer: -steer, brake: 0 });
+    else { if (this.vanStuck >= 4) this.vanStuck = 0; v.drive(dt, null, { throttle: v.speed > (flee ? 16 : 9) ? 0.1 : flee ? 0.9 : 0.55, steer, brake: Math.abs(steer) > 0.7 && v.speed > 8 ? 0.4 : 0 }); }
+    return false;
   }
   // ---------------------------------------------------------- tail job
   private spawnTail(g: Game) {

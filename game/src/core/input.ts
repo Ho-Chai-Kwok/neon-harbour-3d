@@ -3,7 +3,7 @@ export class Input {
   keys = new Set<string>();
   pressed = new Set<string>();
   mouseDX = 0; mouseDY = 0; wheel = 0;
-  mouseDown = false; mouseClicked = false;
+  mouseDown = false; mouseClicked = false; aimDown = false;
   locked = false;
   pad: Gamepad | null = null;
   private padPrev: boolean[] = [];
@@ -16,13 +16,15 @@ export class Input {
       if (['Space', 'ArrowUp', 'ArrowDown', 'Tab'].includes(k)) e.preventDefault();
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
-    addEventListener('blur', () => this.keys.clear());
+    addEventListener('blur', () => { this.keys.clear(); this.mouseDown = false; this.aimDown = false; });
     addEventListener('mousemove', (e) => { if (this.locked) { this.mouseDX += e.movementX; this.mouseDY += e.movementY; } });
     el.addEventListener('mousedown', (e) => {
       if (!this.locked) { el.requestPointerLock?.(); return; }
       if (e.button === 0) { this.mouseDown = true; this.mouseClicked = true; }
+      if (e.button === 2) this.aimDown = true;
     });
-    addEventListener('mouseup', () => (this.mouseDown = false));
+    addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseDown = false; if (e.button === 2) this.aimDown = false; });
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('wheel', (e) => (this.wheel += e.deltaY), { passive: true });
     document.addEventListener('pointerlockchange', () => (this.locked = document.pointerLockElement === el));
   }
@@ -51,6 +53,9 @@ export class Input {
   get brake() { return Math.max(this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0, this.pad?.buttons[6]?.value ?? 0); }
   get steer() { return clamp(this.axis(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight']) + (this.pad ? dz(this.pad.axes[0]) : 0)); }
   get sprint() { return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || !!this.pad?.buttons[10]?.pressed || !!this.pad?.buttons[1]?.pressed; }
+  /** aim: right mouse, Ctrl, or left trigger on a pad when on foot */
+  get aim() { return this.aimDown || this.keys.has('ControlLeft') || (this.pad?.buttons[6]?.value ?? 0) > 0.5; }
+  get fire() { return this.mouseDown || (this.pad?.buttons[7]?.value ?? 0) > 0.5; }
   get handbrake() { return this.keys.has('Space') || !!this.pad?.buttons[2]?.pressed; }
   was(...codes: string[]) { return codes.some(c => this.pressed.has(c)); }
   endFrame() { this.pressed.clear(); this.mouseDX = 0; this.mouseDY = 0; this.wheel = 0; this.mouseClicked = false; }

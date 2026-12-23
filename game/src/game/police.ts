@@ -4,11 +4,12 @@ import { G, groups } from '../core/physics';
 import type { RoadGraph, Lane } from '../vehicles/traffic';
 import type { Traffic } from '../vehicles/traffic';
 import { Vehicle } from '../vehicles/vehicle';
+import { Officers } from './officers';
 
 // Five-level police alert: line of sight, last-known position, search area, cooldown.
 export class Police {
   level = 0;
-  units: { v: Vehicle; path: THREE.Vector3[]; goal?: THREE.Vector3; repath: number; stuck: number; lastPos: THREE.Vector3; stuckTotal: number; far: number; flip: number }[] = [];
+  units: { v: Vehicle; deployed?: boolean; path: THREE.Vector3[]; goal?: THREE.Vector3; repath: number; stuck: number; lastPos: THREE.Vector3; stuckTotal: number; far: number; flip: number }[] = [];
   lastKnown = new THREE.Vector3();
   seenAgo = 999;
   searchR = 0;
@@ -16,7 +17,11 @@ export class Police {
   bustT = 0;
   onBusted: (() => void) | null = null;
   traffic: Traffic | null = null;
-  constructor(public phys: Physics, public scene: THREE.Scene, public graph: RoadGraph) {}
+  officers: Officers;
+  playerInCar = false;
+  /** player is indoors: nobody can see them */
+  hidden = false;
+  constructor(public phys: Physics, public scene: THREE.Scene, public graph: RoadGraph) { this.officers = new Officers(phys, scene); }
   get searching() { return this.level > 0 && this.seenAgo > 3; }
   crime(severity: number, at: THREE.Vector3, min = 0) {
     const before = this.level;
@@ -24,13 +29,15 @@ export class Police {
     if (this.level > 0) { this.lastKnown.copy(at); this.seenAgo = 0; this.cool = 0; }
     return this.level > before;
   }
-  clear() { this.level = 0; for (const u of this.units) u.v.dispose(this.scene); this.units = []; }
+  clear() { this.level = 0; for (const u of this.units) u.v.dispose(this.scene); this.units = []; this.officers.clear(); }
   update(dt: number, player: THREE.Vector3, playerSpeed: number) {
     const want = this.level === 0 ? 0 : Math.min(5, this.level);
     // spawn units on lanes away from the player
     if (this.units.length < want && Math.random() < dt * 0.8) this.spawn(player);
     while (this.units.length > want && this.units.length) { this.units.pop()!.v.dispose(this.scene); }
-    if (this.level === 0) { this.searchR = 0; return; }
+    if (this.level === 0) { this.searchR = 0; this.officers.update(dt, 0, player, this.playerInCar, () => {}); return; }
+    // officers on foot (their line of sight counts too)
+    this.officers.update(dt, this.level, player, this.playerInCar, (d) => { if (!this.hidden) this.bustT += d * 1.2; }, this.hidden);
     // line of sight from any unit
     let seen = false;
     const eye = player.clone().add(new THREE.Vector3(0, 1.2, 0));
@@ -43,6 +50,8 @@ export class Police {
         if (hit === null || hit > d - 0.5) { seen = true; break; }
       }
     }
+    if (this.officers.seesPlayer) seen = true;
+    if (this.hidden) seen = false;
     if (seen) { this.seenAgo = 0; this.lastKnown.copy(player); this.searchR = 0; this.cool = 0; }
     else {
       this.seenAgo += dt;
@@ -55,6 +64,18 @@ export class Police {
     }
     // drive: head for the player when seen, otherwise patrol the search area
     for (const u of this.units) {
+      // close to a player on foot: pull up and send two officers out
+      if (!u.deployed && !this.playerInCar && u.v.position.distanceTo(player) < 24 && this.seenAgo < 3 && Math.abs(u.v.speed) < 14) {
+        u.deployed = true;
+        const side = new THREE.Vector3(u.v.forward().z, 0, -u.v.forward().x);
+        for (const sgn of [1, -1]) this.officers.spawn(u.v.position.clone().addScaledVector(side, sgn * 1.9).setY(0.1));
+      }
+      if (u.deployed) {
+        u.v.drive(dt, null, { throttle: 0, steer: 0, brake: 1 });
+        // re-board if the player drives off
+        if (this.playerInCar && u.v.position.distanceTo(player) > 40) u.deployed = false;
+        else continue;
+      }
       u.repath -= dt;
       const target = this.seenAgo < 3 ? player : this.lastKnown.clone().add(new THREE.Vector3(Math.sin(u.repath) * this.searchR * 0.5, 0, Math.cos(u.repath * 0.7) * this.searchR * 0.5));
       // re-plan when the path runs out, the target has moved a fair way, or every few seconds
@@ -95,9 +116,11 @@ export class Police {
       if (dp > 60 && (u.flip > 2 || u.stuckTotal > 5 || u.far > 6 || u.v.wrecked)) this.relocate(u, player);
     }
     // busted: police right next to a stopped player
-    const near = this.units.some(u => u.v.position.distanceTo(player) < 7);
-    if (near && playerSpeed < 1.5 && this.seenAgo < 2) { this.bustT += dt; if (this.bustT > 2.5) { this.bustT = 0; this.onBusted?.(); } }
-    else this.bustT = Math.max(0, this.bustT - dt);
+    // busted: police (car or officer) right next to a stopped player, and only at low alert in a car
+    const near = this.units.some(u => u.v.position.distanceTo(player) < 7) && (this.level <= 2 || this.playerInCar);
+    if (near && playerSpeed < 1.5 && this.seenAgo < 2) this.bustT += dt;
+    else this.bustT = Math.max(0, this.bustT - dt * 0.5);
+    if (this.bustT > 2.5) { this.bustT = 0; this.onBusted?.(); }
   }
   private pickLane(player: THREE.Vector3, minD: number, maxD: number) {
     const taken = this.units.map(u => u.v.position);

@@ -100,6 +100,7 @@ export class Hud {
     else this.g.c.input.locked || (this.g.c.R.canvas.requestPointerLock?.());
   }
   toast(t: string, secs = 2.5) { $('toast').innerHTML = t; this.toastT = secs; }
+  hasPrompt() { return !!$('prompt').textContent; }
   prompt(t: string) { const el = $('prompt'); if (el.textContent !== t) el.textContent = t; }
   mission(html: string) { const el = $('mission'); if (el.innerHTML !== html) el.innerHTML = html; }
   setAlert(level: number, searching: boolean) {
@@ -109,6 +110,14 @@ export class Hud {
   }
   setMoney(v: number) { $('money').textContent = '$' + Math.round(v).toLocaleString(); }
   setHealth(v: number) { ($('health').firstElementChild as HTMLElement).style.width = Math.max(0, v) + '%'; }
+  setWeapon(w: { tc: string; en: string; melee: boolean }, ammo: number | null, aiming: boolean) {
+    const h = `<b>${w.tc}</b>${w.en}${ammo !== null ? ` · ${ammo}` : ''}`;
+    const el = $('weapon'); if (el.innerHTML !== h) el.innerHTML = h;
+    $('crosshair').classList.toggle('hidden', !aiming);
+  }
+  side(html: string) { const el = $('side'); if (el.innerHTML !== html) el.innerHTML = html; }
+  hurt() { const el = $('hurt'); el.classList.add('on'); clearTimeout(this.hurtTimer); this.hurtTimer = setTimeout(() => el.classList.remove('on'), 90); }
+  private hurtTimer = 0 as unknown as ReturnType<typeof setTimeout>;
   setSpeed(kmh: number | null) { $('speedo').innerHTML = kmh === null ? '' : `${Math.round(kmh)} <small>km/h</small>`; }
   setStreet(tc: string, en: string) { const h = tc || en ? `${tc}<small>${en}</small>` : ''; const el = $('street'); if (el.innerHTML !== h) el.innerHTML = h; }
   update(dt: number) {
@@ -173,7 +182,7 @@ export class Hud {
     const now = performance.now();
     const fps = this._last ? (30 * 1000) / (now - this._last) : 0;
     this._last = now;
-    this.g.stats = { fps, calls: info.render.calls, tris: info.render.triangles, geos: info.memory.geometries, tex: info.memory.textures };
+    this.g.perfStats = { fps, calls: info.render.calls, tris: info.render.triangles, geos: info.memory.geometries, tex: info.memory.textures };
     if (this.g.showPerf) $('perf').textContent = `${fps.toFixed(0)} fps  ${QUALITY[this.g.c.R.quality].pixelRatio}x\n${info.render.calls} calls  ${(info.render.triangles / 1000).toFixed(0)}k tris\n${info.memory.geometries} geo  ${info.memory.textures} tex`;
     else $('perf').textContent = '';
   }
