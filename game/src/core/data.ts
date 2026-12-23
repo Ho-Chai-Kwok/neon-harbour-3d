@@ -20,7 +20,7 @@ export interface Meta {
   labels: { en: string; tc: string; p: V2; d: V2 }[]; bridges: V2[][]; buildings: number; credits: string[];
   nsr: V2[][]; buslanes: V2[][];
 }
-export interface RoadWay { cls: string; lanes: number; oneway: boolean; name: string; tc: string; nodes: string[] }
+export interface RoadWay { cls: string; lanes: number; oneway: boolean; name: string; tc: string; nodes: string[]; isolated?: boolean }
 export interface Roads { nodes: Record<string, V2>; ways: RoadWay[]; signals: V2[] }
 
 const base = './data/';

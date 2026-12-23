@@ -159,6 +159,114 @@ def derive_streets(near, sidewalk, bunion, osm_lines):
     return out
 
 
+def node_network(roads, nodes, blocked, near, gap=14.0, snap=1.5, gap_derived=32.0):
+    """Turn loose OSM + derived centrelines into one connected network.
+    1) join a dangling road end to the nearest other road within `gap` m (unless the link crosses a building),
+    2) split every road at every crossing with another road, not only where they share an OSM node,
+    3) give coincident ends one node id, and drop short dangling spurs left by the splitting.
+    Attributes (class, lanes, one-way, names) and direction of travel are kept from the source road."""
+    from shapely.strtree import STRtree
+    from shapely.ops import nearest_points, substring
+    src = []
+    for r in roads:
+        pts = [nodes[n] for n in r['nodes'] if n in nodes]
+        if len(pts) >= 2:
+            ln = LineString(pts)
+            if ln.length > 0.5: src.append([ln, r])
+    lines = [x[0] for x in src]
+    # endpoint degree by rounded coordinate
+    key = lambda c: (round(c[0] / snap), round(c[1] / snap))
+    deg = defaultdict(int)
+    for ln in lines:
+        deg[key(ln.coords[0])] += 1; deg[key(ln.coords[-1])] += 1
+    tree = STRtree(lines)
+    joined = 0
+    for i, (ln, r) in enumerate(src):
+        for end in (0, -1):
+            c = ln.coords[end]
+            if deg[key(c)] > 1: continue
+            P = Point(c)
+            if not near.buffer(-25).contains(P): continue      # leave roads that run off the district edge alone
+            g_ = gap_derived if r['cls'] == 'derived' else gap
+            best, bd = None, g_
+            for j in tree.query(P.buffer(g_)):
+                if j == i: continue
+                d = lines[j].distance(P)
+                if d < bd: best, bd = j, d
+            if best is None: continue
+            Q = nearest_points(lines[best], P)[0]
+            link = LineString([c, Q.coords[0]])
+            if link.length > 0.3 and blocked.intersects(link.buffer(0.3)): continue
+            cs = list(ln.coords)
+            cs = cs + [Q.coords[0]] if end == -1 else [Q.coords[0]] + cs
+            ln = LineString(cs); src[i][0] = ln; joined += 1
+    lines = [x[0] for x in src]
+    import shapely
+    merged = unary_union(shapely.set_precision(MultiLineString([list(l.coords) for l in lines]), 0.05))  # nodes the set at every intersection
+    pieces = [g for g in lines_of(merged) if g.length > 0.3]
+    tree = STRtree(lines)
+    out = []
+    for pc in pieces:
+        mid = pc.interpolate(0.5, normalized=True)
+        cand = tree.query(mid.buffer(1.0))
+        if len(cand) == 0: continue
+        j = min(cand, key=lambda k: lines[k].distance(mid))
+        sl, r = src[j]
+        a, b = sl.project(Point(pc.coords[0])), sl.project(Point(pc.coords[-1]))
+        if a > b: pc = LineString(list(pc.coords)[::-1])
+        out.append((pc, r))
+    # node ids, merging ends closer than `snap`
+    ids, coords = {}, []
+    def nid(c):
+        k = key(c)
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                kk = (k[0] + dx, k[1] + dy)
+                if kk in ids and math.dist(coords[ids[kk]], c) < snap: return ids[kk]
+        ids[k] = len(coords); coords.append(c); return ids[k]
+    tmp = []
+    for pc, r in out:
+        cs = list(pc.coords)
+        refs = [nid(cs[0])] + [None] * (len(cs) - 2) + [nid(cs[-1])]
+        tmp.append((cs, refs, r))
+    end_deg = defaultdict(int)
+    for cs, refs, r in tmp: end_deg[refs[0]] += 1; end_deg[refs[-1]] += 1
+    new_nodes, new_roads, dropped = {}, [], 0
+    for cs, refs, r in tmp:
+        L_ = LineString(cs).length
+        if L_ < 8 and (end_deg[refs[0]] == 1 or end_deg[refs[-1]] == 1): dropped += 1; continue
+        if refs[0] == refs[-1]: continue
+        ids_out = []
+        for i, c in enumerate(cs):
+            if refs[i] is not None and 0 < i < len(cs) - 1: pass
+            if i == 0 or i == len(cs) - 1:
+                k = f'j{refs[i]}'; new_nodes[k] = coords[refs[i]]
+            else:
+                k = f'j{refs[0]}_{refs[-1]}_{len(new_roads)}_{i}'; new_nodes[k] = c
+            ids_out.append(k)
+        rr = dict(r); rr['nodes'] = ids_out
+        new_roads.append(rr)
+    # mark pieces that are not connected to the main network: drawn on the ground but not used for traffic
+    adj = defaultdict(set)
+    for rr in new_roads: adj[rr['nodes'][0]].add(rr['nodes'][-1]); adj[rr['nodes'][-1]].add(rr['nodes'][0])
+    comp = {}
+    for s0 in adj:
+        if s0 in comp: continue
+        st = [s0]; comp[s0] = s0
+        while st:
+            u = st.pop()
+            for v in adj[u]:
+                if v not in comp: comp[v] = s0; st.append(v)
+    size = defaultdict(int)
+    for v in comp.values(): size[v] += 1
+    main_c = max(size, key=size.get)
+    iso = 0
+    for rr in new_roads:
+        if comp[rr['nodes'][0]] != main_c: rr['isolated'] = True; iso += 1
+    print(f'road network: {len(roads)} ways -> {len(new_roads)} noded segments, {joined} gaps joined, {dropped} spurs dropped, {iso} isolated')
+    return new_roads, new_nodes
+
+
 def main():
     os.makedirs(os.path.join(OUT, 'chunks'), exist_ok=True)
     district = box(E0 - HALF_X, N0 - HALF_Z, E0 + HALF_X, N0 + HALF_Z)
@@ -371,6 +479,7 @@ def main():
         roads.append({'cls': 'derived', 'lanes': 2, 'oneway': False, 'name': '', 'tc': '', 'nodes': ids})
 
     # ---------------- road graph for traffic ----------------
+    roads, nodes = node_network(roads, nodes, bunion, near)
     used = defaultdict(int)
     for r in roads:
         for nid in r['nodes']:

@@ -11,11 +11,12 @@ export const MISSIONS: MissionDef[] = [
     brief: 'Fook Sing Cafe 福星冰室 on Fa Yuen Street is short a delivery runner. Three hot orders, three tight clocks.' },
   { id: 'tail', tc: '跟蹤', en: 'The Tail', giver: new THREE.Vector3(-118, 0, -40), pay: 1200,
     brief: 'A red minibus driver owes Uncle Wing money. Follow him in a car and see where he goes. Not too close.' },
-  { id: 'getaway', tc: '海旁逃亡', en: 'Harbour-front Getaway', giver: new THREE.Vector3(-150, 0, 80), pay: 3000,
-    brief: 'Grab the case from the back room of the pawnshop on Shanghai Street, then get it to the boat waiting west, past Tong Mi Road, toward the harbour.' },
+  { id: 'getaway', tc: '塘尾道走佬', en: 'Tong Mi Road Getaway', giver: new THREE.Vector3(-150, 0, 80), pay: 3000,
+    brief: 'Grab the case from the pawnshop on Shanghai Street. The alarm will bring the police: steal a car, shake them off, then hand the case to the van waiting on Tong Mi Road.' },
 ];
 
-type Step = { text: string; target?: THREE.Vector3; radius?: number; time?: number; check?: (g: Game, dt: number) => boolean | 'fail'; enter?: (g: Game) => void };
+type Step = { text: string; target?: THREE.Vector3; radius?: number; time?: number; check?: (g: Game, dt: number) => boolean | 'fail'; enter?: (g: Game) => void;
+  /** target steps: only complete when this holds; otherwise show `notYet` */ require?: (g: Game) => boolean; notYet?: string };
 
 export class Missions {
   active: { def: MissionDef; steps: Step[]; i: number; t: number; fail?: string } | null = null;
@@ -54,11 +55,20 @@ export class Missions {
     } else if (def.id === 'getaway') {
       steps = [
         { text: 'Walk into the pawnshop back room on <b>Shanghai Street</b>.', target: new THREE.Vector3(-140, 0, 40), radius: 3 },
-        { text: 'The alarm is ringing! Get a car and drive the case to the <b>boat west of Tong Mi Road</b>.', target: new THREE.Vector3(-372, 0, 70), radius: 9, time: 150, enter: (gg) => { gg.police.crime(0, gg.c.player.position, 3); gg.hud.toast('警報! ALARM!', 2); } },
+        { text: 'The alarm is ringing! <b>Get a car</b>, fast.', time: 60, check: (gg) => !!gg.playerCar,
+          enter: (gg) => { gg.police.crime(0, gg.c.player.position, 3); gg.hud.toast('警報! ALARM!', 2); } },
+        { text: '<b>Lose the police.</b> Get out of their sight and wait out the search.', time: 240, check: (gg) => {
+            if (!gg.playerCar) { gg.hud.prompt('Stay in a car: the case is too heavy to run with.'); }
+            return gg.police.level === 0; } },
+        { text: 'Clear. Drive the case to the <b>white van on Tong Mi Road</b>.', time: 150, radius: 9, enter: (gg) => this.spawnVan(gg),
+          target: new THREE.Vector3(-365, 0, -40),
+          require: (gg) => !!gg.playerCar && gg.police.level === 0, notYet: 'The van won\'t open up while you have police on you, or on foot.' },
       ];
     }
     // on-foot targets snap to the nearest footway so they are never inside a building
     for (const st of steps) if (st.target && (st.radius ?? 4) < 6) st.target = g.snapFoot(st.target);
+    // drive-to targets sit on the nearest drivable lane
+    for (const st of steps) if (st.target && (st.radius ?? 4) >= 6) { const n = g.graph.nearestCore(st.target, 120); if (n) { const q = new THREE.Vector3(), d = new THREE.Vector3(); g.graph.sample(n.lane, n.s, q, d); st.target = q; } }
     this.active = { def, steps, i: -1, t: 0 };
     g.hud.toast(`${def.tc}<br><small>${def.en}</small>`, 3);
     this.next();
@@ -83,7 +93,18 @@ export class Missions {
     this.g.hud.toast(`任務失敗 MISSION FAILED<br><small>${why}</small>`, 3.5);
     this.cleanup();
   }
+  private van: Vehicle | null = null;
+  private spawnVan(g: Game) {
+    const s = this.active!.steps[this.active!.i];
+    const n = s.target ? g.graph.nearestCore(s.target, 60) : null;
+    if (!n) return;
+    const q = new THREE.Vector3(), d = new THREE.Vector3();
+    g.graph.sample(n.lane, Math.min(n.lane.len, n.s + 6), q, d);
+    q.addScaledVector(new THREE.Vector3(d.z, 0, -d.x), 1.2);   // pulled in towards the kerb
+    this.van = new Vehicle(g.c.phys, g.c.scene, 'van', q, Math.atan2(d.x, d.z));
+  }
   private cleanup() {
+    if (this.van) { this.van.dispose(this.g.c.scene); this.van = null; }
     this.active = null; this.target.visible = false;
     if (this.tailBus) { this.tailBus.dispose(this.g.c.scene); this.tailBus = null; }
   }
@@ -100,9 +121,13 @@ export class Missions {
     const s = a.steps[a.i];
     if (s.time) { a.t -= dt; if (a.t <= 0) return this.fail('Out of time.'); }
     g.hud.mission(`<b>${a.def.tc} · ${a.def.en.toUpperCase()}</b>${s.text}${s.time ? `<br>⏱ ${Math.ceil(a.t)}s` : ''}`);
-    if (s.target && g.focus().distanceTo(new THREE.Vector3(s.target.x, g.focus().y, s.target.z)) < (s.radius ?? 4)) { g.audio.ding(); this.next(); return; }
+    if (s.target && g.focus().distanceTo(new THREE.Vector3(s.target.x, g.focus().y, s.target.z)) < (s.radius ?? 4)) {
+      if (!s.require || s.require(g)) { g.audio.ding(); this.next(); return; }
+      if (s.notYet) g.hud.prompt(s.notYet);
+    }
     if (s.check) { const r = s.check(g, dt); if (r === 'fail') return; if (r) this.next(); }
     if (this.tailBus) this.tailBus.sync(g.t);
+    if (this.van) { this.van.drive(dt, null, { throttle: 0, steer: 0, brake: 1 }); this.van.sync(g.t); }
   }
   blips() {
     const out: { x: number; z: number; color: string; size?: number; square?: boolean }[] = [];
@@ -116,21 +141,28 @@ export class Missions {
   }
   // ---------------------------------------------------------- tail job
   private spawnTail(g: Game) {
-    // start on the nearest lane ahead of the player and drive a long route
+    // start on a core lane 25-80 m from the player and pick the longest of several random routes (at least ~600 m)
     const p = g.focus();
-    const lanes = g.graph.lanes.filter(L => L.cls !== 'derived' && L.pts[0].distanceTo(p) > 25 && L.pts[0].distanceTo(p) < 60);
-    const L: Lane = lanes[0] ?? g.graph.lanes[0];
-    const a = L.pts[0], b = L.pts[1];
-    this.tailBus = new Vehicle(g.c.phys, g.c.scene, 'minibus_r', a.clone(), Math.atan2(b.x - a.x, b.z - a.z));
-    // build a route of ~900 m by chaining lanes
-    this.tailPath = [];
-    let cur = L, len = 0;
-    for (let k = 0; k < 30 && len < 900; k++) {
-      this.tailPath.push(...cur.pts.map(q => q.clone()));
-      len += cur.len;
-      if (!cur.next.length) break;
-      cur = g.graph.lanes[cur.next[Math.floor(Math.random() * cur.next.length)]];
+    const lanes = g.graph.coreLanes.filter(L => L.cls !== 'derived' && L.len > 15 && L.pts[0].distanceTo(p) > 25 && L.pts[0].distanceTo(p) < 80);
+    const pool = lanes.length ? lanes : g.graph.coreLanes;
+    let bestPath: THREE.Vector3[] = [], bestLen = -1, bestStart: Lane = pool[0];
+    for (let tries = 0; tries < 24 && bestLen < 650; tries++) {
+      const L0 = pool[Math.floor(Math.random() * pool.length)];
+      const path: THREE.Vector3[] = []; let cur = L0, len = 0, prev = -1;
+      for (let k = 0; k < 40 && len < 900; k++) {
+        path.push(...cur.pts.map(q => q.clone())); len += cur.len;
+        // prefer not to turn straight back along the same street
+        const opts = cur.next.filter(j => g.graph.lanes[j].twoWay < 0 || g.graph.lanes[j].twoWay !== cur.twoWay);
+        const nx = opts.length ? opts : cur.next;
+        if (!nx.length) break;
+        prev = cur.id; cur = g.graph.lanes[nx[Math.floor(Math.random() * nx.length)]];
+      }
+      void prev;
+      if (len > bestLen) { bestLen = len; bestPath = path; bestStart = L0; }
     }
+    const a = bestStart.pts[0], b = bestStart.pts[1];
+    this.tailBus = new Vehicle(g.c.phys, g.c.scene, 'minibus_r', a.clone(), Math.atan2(b.x - a.x, b.z - a.z));
+    this.tailPath = bestPath;
     this.tailNear = 0; this.tailFar = 0; this.tailT = 0; this.tailStuck = 0;
   }
   private tailCheck(g: Game, dt: number): boolean | 'fail' {

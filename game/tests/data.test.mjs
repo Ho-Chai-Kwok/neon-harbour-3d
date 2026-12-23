@@ -67,3 +67,15 @@ test('download budget: data under 5 MB, whole site under 60 MB first load', () =
   walk(data);
   assert.ok(total < 5e6, `data is ${(total / 1e6).toFixed(2)} MB`);
 });
+
+test('drivable road network is one connected piece (isolated fragments are flagged)', () => {
+  const ways = roads.ways.filter((w) => !w.isolated);
+  const adj = new Map();
+  const link = (a, b) => { (adj.get(a) ?? adj.set(a, new Set()).get(a)).add(b); };
+  for (const w of ways) { const a = w.nodes[0], b = w.nodes[w.nodes.length - 1]; link(a, b); link(b, a); }
+  const start = adj.keys().next().value, seen = new Set([start]), st = [start];
+  while (st.length) for (const v of adj.get(st.pop())) if (!seen.has(v)) { seen.add(v); st.push(v); }
+  assert.equal(seen.size, adj.size, `${adj.size - seen.size} road nodes are cut off from the rest`);
+  const iso = roads.ways.filter((w) => w.isolated).length;
+  assert.ok(iso / roads.ways.length < 0.25, `${iso} of ${roads.ways.length} road pieces are isolated`);
+});

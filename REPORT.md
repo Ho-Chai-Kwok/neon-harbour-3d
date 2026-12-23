@@ -53,6 +53,25 @@ Tests: `npm run typecheck`, `npm run build`, `npm test` (5 data-integrity tests:
 4. Mission markers were drawn before their positions were snapped to footways, and two delivery drops were inside buildings; both fixed. The tail minibus now backs up and recovers if jammed.
 5. A dark unexplained box on Argyle Street was the real LandsD MTR Mong Kok station entrance; it now has the red station band. LandsD footbridges (88 segments) are now drawn.
 
+## Playtest fixes (23 December 2026)
+
+From the playtest report, steps 1 and 2 of its recommended order:
+
+| # | Fault | Fix | Checked |
+|---|---|---|---|
+| 1 | Walking controls reversed | Removed the extra half-turn in the camera yaw passed to the player | W/A/S/D move forward/left/back/right at 4 camera angles |
+| 2 | Minimap upside down | Map rotates by the camera yaw; N label corrected | A blip straight ahead draws above the centre at 4 angles |
+| 3 | Road network in pieces | New `node_network` step in the pipeline: road ends joined to nearby roads (no link through buildings), every crossing split into a junction, leftover fragments flagged `isolated` and left out of traffic | 1 connected drivable network (was 65+ groups); 165 of 200 one-way-respecting random routes found (was 15–16); `scripts/road_stats.py` |
+| 4 | Police often never reach you | Police route over the whole network and may drive against one-way streets; waypoints behind the car are dropped; blocking traffic pulls out of the way off-screen | 5-star arrest at 5 of 6 test spots within 60 s (was 3 of 6) |
+| 5 | E does nothing in a car at a job | Jobs can be started from a car; E elsewhere still exits | Delivery started from a taxi |
+| 6 | Getaway needs no getaway | Now: get a car, lose the police, then reach a van on Tong Mi Road in the car with no stars. The boat and harbour were dropped because the map has no water yet | Fails on foot and with police on you, passes in a car once clear |
+| 7 | The Tail can end at once | Minibus route picked from the best of up to 24 tries, aiming for 650 m or more, on the connected network | 6 of 6 runs lasted the full ~95 s (366–836 m) |
+| 8 | Hanging signs mirrored | Correct texture direction on both faces, single-sided material | Nathan Road signs read correctly from both directions |
+| 9 | Parked cars sink | Driverless cars keep their suspension updated | Parked and driven taxis sit at the same height |
+| 10 | J does nothing | J opens a job list (pay, distance, direction, status); M opens a full-screen north-up map | Both open and close; Esc closes them |
+
+Not done here: steps 3–5 of the report (danger and purpose, a bigger map, new character models) are new features rather than fixes.
+
 ## Known limitations (honest)
 
 - The official LandsD 3D Visualisation Map glTF (textured buildings) and the LandsD 3D Tiles API could not be reached from the build environment, so sheet IDs were **not** looked up and buildings are extruded from real footprints and heights with procedural facades. If you download the right sheets yourself, `scripts/build_district.py` is the place to swap them in.

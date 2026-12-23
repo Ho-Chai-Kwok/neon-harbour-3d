@@ -7,7 +7,7 @@ import { vehicleModel, vehicleMat, lightMat, SPECS, type VType } from './models'
 import type { Signals, SigCrossing } from '../game/signals';
 
 // Directed lanes built from OSM ways (lanes/oneway) and derived streets. Traffic keeps LEFT.
-export interface Lane { id: number; from: string; to: string; pts: THREE.Vector3[]; len: number; cum: number[]; cls: string; stops: { s: number; c: SigCrossing }[]; next: number[] }
+export interface Lane { id: number; from: string; to: string; pts: THREE.Vector3[]; len: number; cum: number[]; cls: string; stops: { s: number; c: SigCrossing }[]; next: number[]; core: boolean; twoWay: number }
 
 export class RoadGraph {
   lanes: Lane[] = [];
@@ -15,9 +15,10 @@ export class RoadGraph {
   nodePos = new Map<string, THREE.Vector3>();
   constructor(roads: Roads, signals: Signals) {
     for (const [k, v] of Object.entries(roads.nodes)) this.nodePos.set(k, new THREE.Vector3(v[0], 0, v[1]));
-    for (const w of roads.ways) {
+    roads.ways.forEach((w, wi) => {
+      if (w.isolated) return;           // pieces not joined to the main network: painted, but not driven
       const ids = w.nodes.filter(n => roads.nodes[n]);
-      if (ids.length < 2) continue;
+      if (ids.length < 2) return;
       const n = Math.max(1, w.lanes);
       const lanesPerDir = w.oneway ? n : Math.max(1, Math.floor(n / 2));
       const dirs = w.oneway ? [1] : [1, -1];
@@ -26,19 +27,67 @@ export class RoadGraph {
         for (let li = 0; li < lanesPerDir; li++) {
           const off = w.oneway ? (li - (n - 1) / 2) * 3.2 : (li + 0.5) * 3.2; // + = left of travel
           const pts = offsetLine(seq.map(id => roads.nodes[id]), off);
-          this.addLane(seq[0], seq[seq.length - 1], pts, w.cls, signals);
+          this.addLane(seq[0], seq[seq.length - 1], pts, w.cls, signals, w.oneway ? -1 : wi);
         }
       }
-    }
+    });
     // connect lanes: a lane may continue into any lane starting at its end node (no immediate U-turn)
     for (const L of this.lanes) {
       L.next = (this.byFrom.get(L.to) ?? []).filter(j => this.lanes[j].to !== L.from || this.lanes[j].pts.length > 3);
+      // dead end of a two-way street: turn round into the other direction of the same street
+      if (!L.next.length && L.twoWay >= 0) L.next = (this.byFrom.get(L.to) ?? []).filter(j => this.lanes[j].twoWay === L.twoWay);
     }
+    this.markCore();
   }
-  private addLane(from: string, to: string, pts: THREE.Vector3[], cls: string, signals: Signals) {
+  /** Flag the largest strongly connected set of lanes: from any of them you can drive to any other. */
+  private markCore() {
+    const n = this.lanes.length, idx = new Int32Array(n).fill(-1), low = new Int32Array(n), on = new Uint8Array(n);
+    const stack: number[] = []; let counter = 0; let best: number[] = [];
+    for (let s0 = 0; s0 < n; s0++) {
+      if (idx[s0] >= 0) continue;
+      // iterative Tarjan
+      const work: [number, number][] = [[s0, 0]];
+      idx[s0] = low[s0] = counter++; stack.push(s0); on[s0] = 1;
+      while (work.length) {
+        const top = work[work.length - 1]; const v = top[0];
+        const nx = this.lanes[v].next;
+        if (top[1] < nx.length) {
+          const w = nx[top[1]++];
+          if (idx[w] < 0) { idx[w] = low[w] = counter++; stack.push(w); on[w] = 1; work.push([w, 0]); }
+          else if (on[w]) low[v] = Math.min(low[v], idx[w]);
+        } else {
+          work.pop();
+          if (work.length) { const u = work[work.length - 1][0]; low[u] = Math.min(low[u], low[v]); }
+          if (low[v] === idx[v]) {
+            const comp: number[] = [];
+            for (;;) { const w = stack.pop()!; on[w] = 0; comp.push(w); if (w === v) break; }
+            if (comp.length > best.length) best = comp;
+          }
+        }
+      }
+    }
+    for (const i of best) this.lanes[i].core = true;
+  }
+  /** Lanes that belong to the connected core. */
+  get coreLanes() { return this._core ??= this.lanes.filter(L => L.core); }
+  private _core?: Lane[];
+  /** Nearest lane, optionally only core lanes and preferring lanes that point along `heading`. */
+  nearestCore(p: THREE.Vector3, maxD = 60, heading?: THREE.Vector3, coreOnly = true) {
+    let best: { lane: Lane; s: number; d: number } | null = null;
+    for (const L of coreOnly ? this.coreLanes : this.lanes) for (let i = 0; i < L.pts.length - 1; i++) {
+      const a = L.pts[i], b = L.pts[i + 1];
+      const abx = b.x - a.x, abz = b.z - a.z, l2 = abx * abx + abz * abz || 1;
+      const t = Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.z - a.z) * abz) / l2));
+      let d = Math.hypot(a.x + abx * t - p.x, a.z + abz * t - p.z);
+      if (heading) d += (1 - (abx * heading.x + abz * heading.z) / Math.sqrt(l2)) * 4;   // up to 8 m penalty for facing the wrong way
+      if (d < maxD && (!best || d < best.d)) best = { lane: L, s: L.cum[i] + t * Math.sqrt(l2), d };
+    }
+    return best;
+  }
+  private addLane(from: string, to: string, pts: THREE.Vector3[], cls: string, signals: Signals, twoWay: number) {
     const cum = [0];
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + pts[i].distanceTo(pts[i - 1]));
-    const lane: Lane = { id: this.lanes.length, from, to, pts, len: cum[cum.length - 1], cum, cls, stops: [], next: [] };
+    const lane: Lane = { id: this.lanes.length, from, to, pts, len: cum[cum.length - 1], cum, cls, stops: [], next: [], core: false, twoWay };
     // signalised crossings this lane drives across: stop 3.5 m before
     for (const c of signals.crossings) {
       for (let i = 0; i < pts.length - 1; i++) {
@@ -121,7 +170,7 @@ export class Traffic {
     return 'taxi';
   }
   spawnNear(center: THREE.Vector3, minD: number, maxD: number) {
-    const cands = this.graph.lanes.filter(L => {
+    const cands = this.graph.coreLanes.filter(L => {
       const m = L.pts[Math.floor(L.pts.length / 2)];
       const d = Math.hypot(m.x - center.x, m.z - center.z);
       return d > minD && d < maxD && L.len > 20;

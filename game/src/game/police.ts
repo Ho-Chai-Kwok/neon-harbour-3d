@@ -2,18 +2,20 @@ import * as THREE from 'three';
 import type { Physics } from '../core/physics';
 import { G, groups } from '../core/physics';
 import type { RoadGraph, Lane } from '../vehicles/traffic';
+import type { Traffic } from '../vehicles/traffic';
 import { Vehicle } from '../vehicles/vehicle';
 
 // Five-level police alert: line of sight, last-known position, search area, cooldown.
 export class Police {
   level = 0;
-  units: { v: Vehicle; path: THREE.Vector3[]; repath: number; stuck: number; lastPos: THREE.Vector3; stuckTotal: number; far: number; flip: number }[] = [];
+  units: { v: Vehicle; path: THREE.Vector3[]; goal?: THREE.Vector3; repath: number; stuck: number; lastPos: THREE.Vector3; stuckTotal: number; far: number; flip: number }[] = [];
   lastKnown = new THREE.Vector3();
   seenAgo = 999;
   searchR = 0;
   cool = 0;
   bustT = 0;
   onBusted: (() => void) | null = null;
+  traffic: Traffic | null = null;
   constructor(public phys: Physics, public scene: THREE.Scene, public graph: RoadGraph) {}
   get searching() { return this.level > 0 && this.seenAgo > 3; }
   crime(severity: number, at: THREE.Vector3, min = 0) {
@@ -55,9 +57,21 @@ export class Police {
     for (const u of this.units) {
       u.repath -= dt;
       const target = this.seenAgo < 3 ? player : this.lastKnown.clone().add(new THREE.Vector3(Math.sin(u.repath) * this.searchR * 0.5, 0, Math.cos(u.repath * 0.7) * this.searchR * 0.5));
-      if (u.repath <= 0 || !u.path.length) { u.path = this.route(u.v.position, target); u.repath = 2.5; }
+      // re-plan when the path runs out, the target has moved a fair way, or every few seconds
+      const moved = u.goal ? u.goal.distanceTo(target) : 1e9;
+      if (!u.path.length || (u.repath <= 0 && (moved > 15 || u.repath < -4))) { u.path = this.route(u.v.position, target, u.v.forward()); u.repath = 2.5; u.goal = target.clone(); }
       const pos = u.v.position;
-      while (u.path.length > 1 && pos.distanceTo(u.path[0]) < 7) u.path.shift();
+      const fw = u.v.forward();
+      // drop waypoints already reached or already behind the car (no circling back for them)
+      while (u.path.length > 1) {
+        const w = u.path[0], dx = w.x - pos.x, dz = w.z - pos.z, dd = Math.hypot(dx, dz);
+        if (dd < 7 || (dd < 18 && dx * fw.x + dz * fw.z < 0)) u.path.shift(); else break;
+      }
+      // a traffic car blocking a stuck unit pulls out of the way (only out of the player's sight)
+      if (u.stuck > 1.2 && this.traffic) {
+        const c = this.traffic.nearest(pos.clone().addScaledVector(fw, 5), 6);
+        if (c && c.pos.distanceTo(player) > 35) this.traffic.despawn(c);
+      }
       const wp = pos.distanceTo(target) < 25 && this.seenAgo < 3 ? target : (u.path[0] ?? target);
       const f = u.v.forward(); const yaw = Math.atan2(f.x, f.z);
       const want = Math.atan2(wp.x - pos.x, wp.z - pos.z);
@@ -87,7 +101,7 @@ export class Police {
   }
   private pickLane(player: THREE.Vector3, minD: number, maxD: number) {
     const taken = this.units.map(u => u.v.position);
-    const cands = this.graph.lanes.filter(L => {
+    const cands = this.graph.coreLanes.filter(L => {
       const m = L.pts[0]; const d = Math.hypot(m.x - player.x, m.z - player.z);
       return d > minD && d < maxD && L.len > 12 && taken.every(t => t.distanceTo(m) > 15);
     });
@@ -112,33 +126,54 @@ export class Police {
     else u.v.placeAt(s.p, s.yaw);
     u.stuck = u.stuckTotal = u.far = u.flip = 0; u.path = []; u.repath = 0;
   }
-  // A* over lane end nodes
-  route(from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3[] {
-    const g = this.graph;
-    const startLane = g.nearestLane(from, 40), endLane = g.nearestLane(to, 60);
-    if (!startLane || !endLane) return [to.clone()];
-    const goal = endLane.lane.id;
-    const open = new Map<number, number>([[startLane.lane.id, 0]]);
-    const came = new Map<number, number>(); const gs = new Map<number, number>([[startLane.lane.id, 0]]);
-    const h = (L: Lane) => L.pts[L.pts.length - 1].distanceTo(to);
-    let it = 0;
-    while (open.size && it++ < 3000) {
-      let cur = -1, best = 1e18;
+  // Police may drive against one-way streets (with a cost penalty), so route over road nodes in both
+  // directions: A* from the end of the lane the car is on to whichever end of the target's lane is reachable.
+  private edges: Map<string, { to: string; pts: THREE.Vector3[]; cost: number }[]> | null = null;
+  private buildEdges() {
+    const E = new Map<string, { to: string; pts: THREE.Vector3[]; cost: number }[]>();
+    const add = (a: string, b: string, pts: THREE.Vector3[], cost: number) => { const l = E.get(a) ?? []; l.push({ to: b, pts, cost }); E.set(a, l); };
+    for (const L of this.graph.lanes) {
+      add(L.from, L.to, L.pts, L.len);
+      if (L.twoWay < 0) add(L.to, L.from, L.pts.slice().reverse(), L.len * 1.6);
+    }
+    return (this.edges = E);
+  }
+  route(from: THREE.Vector3, to: THREE.Vector3, heading?: THREE.Vector3): THREE.Vector3[] {
+    const g = this.graph, E = this.edges ?? this.buildEdges();
+    const sl = g.nearestCore(from, 60, heading, false), el = g.nearestCore(to, 80, undefined, false);
+    if (!sl || !el) return [to.clone()];
+    const nodePos = (id: string) => g.nodePos.get(id) ?? to;
+    const start = sl.lane.to;
+    const goals = new Set([el.lane.from, el.lane.to]);
+    const gs = new Map<string, number>([[start, 0]]), came = new Map<string, { from: string; pts: THREE.Vector3[] }>();
+    const open = new Map<string, number>([[start, 0]]);
+    let reached: string | null = goals.has(start) ? start : null, closest = start, cd = nodePos(start).distanceTo(to), it = 0;
+    while (!reached && open.size && it++ < 6000) {
+      let cur = '', best = 1e18;
       for (const [k, f] of open) if (f < best) { best = f; cur = k; }
       open.delete(cur);
-      if (cur === goal) break;
-      const L = g.lanes[cur];
-      for (const n of L.next) {
-        const cost = (gs.get(cur) ?? 0) + g.lanes[n].len;
-        if (cost < (gs.get(n) ?? 1e18)) { gs.set(n, cost); came.set(n, cur); open.set(n, cost + h(g.lanes[n])); }
+      if (goals.has(cur)) { reached = cur; break; }
+      const d = nodePos(cur).distanceTo(to); if (d < cd) { cd = d; closest = cur; }
+      for (const e of E.get(cur) ?? []) {
+        const c = (gs.get(cur) ?? 0) + e.cost;
+        if (c < (gs.get(e.to) ?? 1e18)) { gs.set(e.to, c); came.set(e.to, { from: cur, pts: e.pts }); open.set(e.to, c + nodePos(e.to).distanceTo(to)); }
       }
     }
-    const seq: number[] = [];
-    let c: number | undefined = goal;
-    if (!came.has(goal) && goal !== startLane.lane.id) return [to.clone()];
-    while (c !== undefined) { seq.unshift(c); c = came.get(c); }
+    const end = reached ?? closest;
+    const segs: THREE.Vector3[][] = [];
+    for (let n = end; n !== start; ) { const c = came.get(n); if (!c) break; segs.unshift(c.pts); n = c.from; }
     const pts: THREE.Vector3[] = [];
-    for (const id of seq) for (const p of g.lanes[id].pts) pts.push(p.clone());
+    // rest of the lane the car is on
+    const L0 = sl.lane; let i0 = 0; while (i0 < L0.cum.length - 1 && L0.cum[i0 + 1] < sl.s) i0++;
+    for (let i = i0 + 1; i < L0.pts.length; i++) pts.push(L0.pts[i].clone());
+    for (const sg of segs) for (const q of sg) pts.push(q.clone());
+    // along the target's lane to the point nearest the target
+    if (reached) {
+      const T = el.lane, fwd = reached === T.from;
+      const idx = T.pts.map((q, i) => [q, i] as const).filter(([, i]) => fwd ? T.cum[i] <= el.s : T.cum[i] >= el.s);
+      for (const [q] of fwd ? idx : idx.reverse()) pts.push(q.clone());
+      const q = new THREE.Vector3(), d = new THREE.Vector3(); g.sample(T, el.s, q, d); pts.push(q);
+    }
     pts.push(to.clone());
     return pts;
   }

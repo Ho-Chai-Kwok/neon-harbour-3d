@@ -52,6 +52,7 @@ export class Game {
     this.graph = new RoadGraph(c.roads, this.street.signals);
     this.traffic = new Traffic(this.graph, c.phys, c.scene, this.street.signals);
     this.police = new Police(c.phys, c.scene, this.graph);
+    this.police.traffic = this.traffic;
     this.police.onBusted = () => this.respawn(true);
     for (const d of MISSIONS) d.giver.copy(this.snapFoot(d.giver));
     this.missions = new Missions(this);
