@@ -38,3 +38,16 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #07080b; col
 #speedo { position: absolute; right: 22px; bottom: 22px; font: 800 36px system-ui; }
 #speedo small { font-size: 13px; font-weight: 600; opacity: .8; }
 #perf { position: absolute; right: 8px; top: 92px; font: 11px ui-monospace, monospace; opacity: .6; white-space: pre; text-align: right; }
+
+#fullmap { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 20; }
+#jobs { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.45); z-index: 20; pointer-events: none; }
+#jobs .panel { width: min(560px, 92vw); }
+#jobs ul { list-style: none; padding: 0; margin: 0; }
+#jobs li { padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,.12); }
+#jobs li.isdone { opacity: .5; }
+#jobs li b { font-family: 'NHTC', system-ui; font-size: 17px; }
+#jobs li em { float: right; font-style: normal; color: #7dff9a; }
+#jobs li p { margin: 4px 0; font-size: 13px; opacity: .85; }
+#jobs li small { color: #ffd23f; }
+#jobs li .done { color: #7dff9a; } #jobs .hint { font-size: 12px; opacity: .7; }
+.hidden { display: none !important; }

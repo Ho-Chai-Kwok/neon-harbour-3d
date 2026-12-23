@@ -456,8 +456,9 @@ export class StreetLevel {
             const A = at(s, yb, out0), B = at(s, yb, out1), C = at(s, yb + hgt, out1), D = at(s, yb + hgt, out0);
             // a box-like sign: two faces + edges (frame)
             const off = T.clone().multiplyScalar(0.12);
-            vsign.quad(A.clone().add(off), B.clone().add(off), C.clone().add(off), D.clone().add(off), [cell.u1, cell.v0, cell.u0, cell.v1]);
-            vsign.quad(B.clone().sub(off), A.clone().sub(off), D.clone().sub(off), C.clone().sub(off), [cell.u1, cell.v0, cell.u0, cell.v1]);
+            // two single-sided faces, each wound to face outward so its text reads left-to-right from that side
+            vsign.quad(A.clone().add(off), B.clone().add(off), C.clone().add(off), D.clone().add(off), [cell.u0, cell.v0, cell.u1, cell.v1]);
+            vsign.quad(B.clone().sub(off), A.clone().sub(off), D.clone().sub(off), C.clone().sub(off), [cell.u0, cell.v0, cell.u1, cell.v1]);
             const mid = A.clone().add(B).multiplyScalar(0.5);
             frame.box(mid.clone().add(V(0, -0.06, 0)), N, out1 - out0 + 0.1, 0.08, 0.26, new THREE.Color(0.15, 0.15, 0.16));
             frame.box(mid.clone().add(V(0, hgt, 0)), N, out1 - out0 + 0.1, 0.08, 0.26, new THREE.Color(0.15, 0.15, 0.16));
@@ -525,7 +526,7 @@ export class StreetLevel {
   }
   private _vsm: THREE.MeshStandardMaterial | null = null;
   vertSignMat() {
-    if (!this._vsm) this._vsm = new THREE.MeshStandardMaterial({ map: this.signs.vert.tex, emissiveMap: this.signs.vert.tex, emissive: 0xffffff, emissiveIntensity: 2.2, roughness: 0.4, side: THREE.DoubleSide });
+    if (!this._vsm) this._vsm = new THREE.MeshStandardMaterial({ map: this.signs.vert.tex, emissiveMap: this.signs.vert.tex, emissive: 0xffffff, emissiveIntensity: 2.2, roughness: 0.4, side: THREE.FrontSide });
     return this._vsm;
   }
   private neighbourBuildings(ch: ChunkView) {

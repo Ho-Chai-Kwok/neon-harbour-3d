@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Game } from '../game/game';
 import { QUALITY } from '../render/shared';
+import { MISSIONS } from '../game/missions';
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -14,7 +15,9 @@ export class Hud {
   searchArea: { x: number; z: number; r: number } | null = null;
   private toastT = 0;
   private perfT = 0;
-  bigMap = false;
+  fullMap = false;
+  jobsOpen = false;
+  private full!: HTMLCanvasElement;
   constructor(public g: Game) {
     this.map = $('minimap') as HTMLCanvasElement;
     this.mapCtx = this.map.getContext('2d')!;
@@ -34,6 +37,60 @@ export class Hud {
     let html = '';
     for (let i = 0; i < 5; i++) html += '<span></span>';
     $('alert').innerHTML = html;
+    this.full = $('fullmap') as HTMLCanvasElement;
+  }
+  // ---- full-screen north-up map (M)
+  toggleFullMap(on = !this.fullMap) {
+    this.fullMap = on;
+    this.full.classList.toggle('hidden', !on);
+    if (on) this.toggleJobs(false);
+  }
+  // ---- job list (J)
+  toggleJobs(on = !this.jobsOpen) {
+    this.jobsOpen = on;
+    $('jobs').classList.toggle('hidden', !on);
+    if (on) { this.toggleFullMap(false); this.renderJobs(); }
+  }
+  private renderJobs() {
+    const g = this.g, p = g.focus(), m = g.missions;
+    const rows = MISSIONS.map(d => {
+      const done = m.done.has(d.id), active = m.active?.def.id === d.id;
+      const dist = Math.round(Math.hypot(d.giver.x - p.x, d.giver.z - p.z));
+      const dx = d.giver.x - p.x, dz = d.giver.z - p.z;
+      const dir = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(((Math.atan2(dx, -dz) * 180 / Math.PI + 360) % 360) / 45) % 8];
+      const state = done ? '<span class="done">Done</span>' : active ? '<span class="act">In progress</span>' : `${dist} m ${dir}`;
+      return `<li class="${done ? 'isdone' : ''}"><div><b>${d.tc}</b> ${d.en} <em>$${d.pay.toLocaleString()}</em></div><p>${d.brief}</p><small>${state}</small></li>`;
+    }).join('');
+    $('jobsList').innerHTML = rows;
+  }
+  private drawFull() {
+    const cv = this.full, W = innerWidth, H = innerHeight, dpr = Math.min(2, devicePixelRatio);
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    const ctx = cv.getContext('2d')!;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = 'rgba(8,10,14,0.92)'; ctx.fillRect(0, 0, W, H);
+    const pad = 40, s = Math.min((W - pad * 2) / this.base.width, (H - pad * 2 - 30) / this.base.height);
+    const ox = W / 2, oz = H / 2 + 10;
+    ctx.save(); ctx.translate(ox, oz); ctx.scale(s, s);
+    ctx.drawImage(this.base, -this.base.width / 2, -this.base.height / 2);
+    if (this.searchArea) { ctx.fillStyle = 'rgba(255,45,85,0.18)'; ctx.strokeStyle = 'rgba(255,80,110,0.8)'; ctx.lineWidth = 2 / s; ctx.beginPath(); ctx.arc(this.searchArea.x, this.searchArea.z, this.searchArea.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    for (const b of this.blips) {
+      ctx.fillStyle = b.color; const r = (b.size ?? 3.5) * 1.3 / s;
+      ctx.beginPath(); if (b.square) ctx.rect(b.x - r, b.z - r, 2 * r, 2 * r); else ctx.arc(b.x, b.z, r, 0, Math.PI * 2); ctx.fill();
+    }
+    const p = this.g.focus(), h = this.g.playerHeading();
+    ctx.translate(p.x, p.z); ctx.rotate(Math.PI - h); ctx.scale(1 / s, 1 / s);
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, -11); ctx.lineTo(8, 8); ctx.lineTo(0, 4); ctx.lineTo(-8, 8); ctx.closePath(); ctx.stroke(); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = '#fff'; ctx.font = '700 15px system-ui'; ctx.textAlign = 'left';
+    ctx.fillText('旺角 MONG KOK   ▲ N', pad, 30);
+    ctx.font = '13px system-ui'; ctx.fillStyle = 'rgba(255,255,255,.75)';
+    let lx = pad + 200;
+    for (const [sym, col, txt] of [['■', '#ff3e8a', 'jobs'], ['●', '#ffd23f', 'target'], ['●', '#ff3040', 'police'], ['', '', 'M or Esc to close']] as const) {
+      if (sym) { ctx.fillStyle = col; ctx.fillText(sym, lx, 30); lx += 14; }
+      ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.fillText(txt, lx, 30); lx += ctx.measureText(txt).width + 18;
+    }
   }
   showMenu(on: boolean) {
     this.g.paused = on;
@@ -57,6 +114,8 @@ export class Hud {
   update(dt: number) {
     if (this.toastT > 0) { this.toastT -= dt; if (this.toastT <= 0) $('toast').innerHTML = ''; }
     this.drawMap();
+    if (this.fullMap) this.drawFull();
+    if (this.jobsOpen && Math.floor(this.g.t * 2) !== Math.floor((this.g.t - dt) * 2)) this.renderJobs();
   }
   private renderBase() {
     // 1 px = 1 m district map (buildings, sidewalks, roads) used by the minimap
@@ -78,12 +137,13 @@ export class Hud {
     const ctx = this.mapCtx, W = this.map.width;
     const p = this.g.focus();
     const yaw = this.g.c.cam.yaw;
-    const scale = this.bigMap ? 0.35 : 1.1;
+    const scale = 1.1;
     ctx.save();
     ctx.clearRect(0, 0, W, W);
     ctx.beginPath(); ctx.roundRect(0, 0, W, W, 12); ctx.clip();
     ctx.translate(W / 2, W / 2);
-    ctx.rotate(yaw - Math.PI);
+    // camera looks along -(sin yaw, cos yaw); rotating by yaw puts that direction at the top
+    ctx.rotate(yaw);
     ctx.scale(scale, scale);
     ctx.drawImage(this.base, -p.x - this.base.width / 2, -p.z - this.base.height / 2);
     if (this.searchArea) {
@@ -103,7 +163,7 @@ export class Hud {
     ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(6, 6); ctx.lineTo(0, 3); ctx.lineTo(-6, 6); ctx.closePath(); ctx.fill();
     ctx.restore();
     ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.font = '700 11px system-ui';
-    const nx = Math.sin(yaw - Math.PI) * -1, nz = -Math.cos(yaw - Math.PI);
+    const nx = Math.sin(yaw), nz = -Math.cos(yaw);
     ctx.fillText('N', W / 2 + nx * (W / 2 - 12) - 4, W / 2 + nz * (W / 2 - 12) + 4);
   }
   perf() {

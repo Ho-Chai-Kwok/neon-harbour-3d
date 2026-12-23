@@ -150,8 +150,9 @@ export class Game {
     const c = this.c;
     c.input.poll();
     this.t += dt;
-    if (c.input.was('Escape', 'PadStart')) this.hud.showMenu(!this.paused);
-    if (c.input.was('KeyM')) this.hud.bigMap = !this.hud.bigMap;
+    if (c.input.was('Escape', 'PadStart')) { if (this.hud.fullMap || this.hud.jobsOpen) { this.hud.toggleFullMap(false); this.hud.toggleJobs(false); } else this.hud.showMenu(!this.paused); }
+    if (c.input.was('KeyM')) this.hud.toggleFullMap();
+    if (c.input.was('KeyJ')) this.hud.toggleJobs();
     if (!this.paused) this.simulate(dt);
     const f = this.focus();
     if (this.fixedCam) { c.camera.position.copy(this.fixedCam.pos); c.camera.lookAt(this.fixedCam.look); }
@@ -178,9 +179,9 @@ export class Game {
   private simulate(dt: number) {
     const c = this.c;
     const inp = c.input;
-    c.player.camYaw = c.cam.yaw + Math.PI;
+    c.player.camYaw = c.cam.yaw;
     this.hud.prompt('');
-    if (inp.was('KeyE', 'PadY') && !this.missions.nearGiver(c.player.position)) { if (this.playerCar) this.exitCar(); else this.tryEnterCar(); }
+    if (inp.was('KeyE', 'PadY') && !this.missions.nearGiver(this.focus(), !!this.playerCar)) { if (this.playerCar) this.exitCar(); else this.tryEnterCar(); }
     if (this.playerCar) {
       const v = this.playerCar;
       v.drive(dt, inp);
@@ -205,6 +206,7 @@ export class Game {
       const near = this.parked.some(v => v.position.distanceTo(c.player.position) < 6) || !!this.traffic.nearest(c.player.position, 4.5);
       if (near) this.hud.prompt('Press E to drive');
     }
+    for (const v of this.parked) if (v !== this.playerCar && v.position.distanceTo(this.focus()) < 200) v.drive(dt, null, { throttle: 0, steer: 0, brake: 1 });
     c.phys.step(dt);
     const f = this.focus();
     this.traffic.playerObstacles = [f, ...this.police.units.map(u => u.v.position), ...this.parked.map(v => v.position)];

@@ -33,9 +33,10 @@ export class Missions {
     for (const d of MISSIONS) { const m = mk(0xff3e8a); m.position.x = d.giver.x; m.position.z = d.giver.z; this.markers.push(m); g.c.scene.add(m); }
     this.target = mk(0xffd23f); this.target.visible = false; g.c.scene.add(this.target);
   }
-  nearGiver(p: THREE.Vector3) {
+  nearGiver(p: THREE.Vector3, inCar = false) {
     if (this.active) return null;
-    return MISSIONS.find(d => Math.hypot(d.giver.x - p.x, d.giver.z - p.z) < 3.5) ?? null;
+    const r = inCar ? 7 : 3.5;
+    return MISSIONS.find(d => !this.done.has(d.id) && Math.hypot(d.giver.x - p.x, d.giver.z - p.z) < r) ?? null;
   }
   start(def: MissionDef) {
     const g = this.g;
@@ -91,9 +92,9 @@ export class Missions {
     this.markers.forEach((m, i) => { m.visible = !this.active && !this.done.has(MISSIONS[i].id); (m.material as THREE.MeshBasicMaterial).opacity = 0.25 + 0.1 * Math.sin(g.t * 3); });
     const a = this.active;
     if (!a) {
-      const d = this.nearGiver(g.c.player.position);
-      if (d && !g.playerCar) { g.hud.prompt(`Press E: start ${d.tc} ${d.en} · ${d.brief}`); if (g.c.input.was('KeyE', 'PadY')) this.start(d); }
-      g.hud.mission(this.done.size === MISSIONS.length ? '' : `<b>JOBS</b>Pink markers on the map are jobs.`);
+      const d = this.nearGiver(g.focus(), !!g.playerCar);
+      if (d) { g.hud.prompt(`Press E: start ${d.tc} ${d.en} · ${d.brief}`); if (g.c.input.was('KeyE', 'PadY')) this.start(d); }
+      g.hud.mission(this.done.size === MISSIONS.length ? '' : `<b>JOBS</b>Pink markers on the map are jobs. J: job list · M: map`);
       return;
     }
     const s = a.steps[a.i];
