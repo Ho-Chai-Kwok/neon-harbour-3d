@@ -1,6 +1,6 @@
 # Neon Harbour: Mong Kok — build report
 
-Live: https://ho-chai-kwok.github.io/neon-harbour-3d/ (redirects to `/play/`; the old Google 3D Tiles version is kept separately at `/google/`).
+Live: https://ho-chai-kwok.github.io/neon-harbour-3d/ (redirects to `/play/`). The earlier Cesium ion / Google 3D Tiles view was removed on 24 December 2026; everything is built from Hong Kong Government open data and OpenStreetMap.
 
 ## What was built
 

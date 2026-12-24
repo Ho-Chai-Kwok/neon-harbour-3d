@@ -1,8 +1,7 @@
 # Neon Harbour: Mong Kok — plan and Phase 0 audit
 
 ## Audit of the existing repo (before this work)
-- `index.html` (now `google/index.html`): single-file CesiumJS game streaming Google Photorealistic 3D Tiles
-  through the player's own Cesium ion token. Kept unchanged as the optional "Google view" with its attribution.
+- The original single-file CesiumJS / Google Photorealistic 3D Tiles game (Cesium ion token) was removed on 24 December 2026.
 - No build system, no tests, no local map data. Nothing reusable for a street-level game except ideas
   (mission flow, police chase, HUD) which were re-implemented cleanly.
 

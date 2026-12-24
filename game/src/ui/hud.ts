@@ -215,5 +215,5 @@ const CREDITS = (data: string[]) => `
 <li>three.js (MIT), Rapier physics (Apache-2.0), Vite (MIT)</li>
 <li>Noto Sans TC font, subset (SIL Open Font License 1.1)</li>
 <li>All textures, signs, vehicles, people and sounds are generated procedurally by the game (no third-party art).</li></ul>
-<p>The optional Google photorealistic view (separate page) uses Google Photorealistic 3D Tiles via Cesium ion, with their attribution shown there.</p>`;
+<p>No Google or Cesium data is used. The city is built from Hong Kong Government open data (Lands Department, Transport Department) and OpenStreetMap.</p>`;
 export { THREE };

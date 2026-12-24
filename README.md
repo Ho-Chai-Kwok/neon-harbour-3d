@@ -18,7 +18,6 @@ An original open-world game in a realistic Kowloon, Hong Kong (Mong Kok, Yau Ma 
 Controls: WASD move · mouse look · Shift sprint · Space jump / handbrake · E enter or exit a vehicle ·
 F or click punch · H horn · R reset car · M map zoom · Esc menu.
 
-Optional: the earlier Google photoreal view is at `/google/` (needs your own Cesium ion token).
 
 ## Credits
 Contains data from the Lands Department and the Transport Department, HKSAR Government (CSDI Portal /
