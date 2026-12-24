@@ -49,7 +49,8 @@ export class Crowd {
       const e: Edge = { a, b, len, cross, road }; a.e.push(e); b.e.push(e);
     };
     for (const line of foot) for (let i = 0; i < line.length - 1; i++) link(get(line[i][0], line[i][1]), get(line[i + 1][0], line[i + 1][1]), null, false);
-    const near = (x: number, z: number) => { let best: Node | null = null, bd = 4; for (const n of this.nodes) { const d = Math.hypot(n.p.x - x, n.p.z - z); if (d < bd) { bd = d; best = n; } } return best; };
+    this.buildGrid();
+    const near = (x: number, z: number) => this.nearestNode(new THREE.Vector3(x, 0, z), false, 4);
     for (const c of meta.crossings) {
       const a = near(c.a[0], c.a[1]) ?? get(c.a[0], c.a[1]), b = near(c.b[0], c.b[1]) ?? get(c.b[0], c.b[1]);
       const sc = c.k === 'signal' ? signals.crossings.find(s => s.a[0] === c.a[0] && s.a[1] === c.a[1]) ?? null : null;
@@ -86,12 +87,11 @@ export class Crowd {
     return p;
   }
   spawn(center: THREE.Vector3, minD: number, maxD: number) {
-    for (let k = 0; k < 6; k++) {
-      const n = this.nodes[Math.floor(this.r() * this.nodes.length)];
-      const d = n.p.distanceTo(center);
-      if (d < minD || d > maxD || !n.e.length) continue;
-      const e = n.e.find(x => !x.road) ?? n.e[0];
-      if (e.road) continue;
+    const pool = this.nodesAround(center, minD, maxD);
+    for (let k = 0; k < 6 && pool.length; k++) {
+      const n = pool[Math.floor(this.r() * pool.length)];
+      const e = n.e.find(x => !x.road);
+      if (!e) continue;
       return this.make(e, n, n.p, 'normal');
     }
     return null;
@@ -99,7 +99,7 @@ export class Crowd {
   /** Spawn a ped at a spot (nearest footway node). `pinned` peds are kept alive regardless of distance. */
   spawnAt(at: THREE.Vector3, kind: PedKind = 'npc', pinned = true) {
     let best: Node | null = null, bd = 1e18;
-    for (const n of this.nodes) { const d = n.p.distanceToSquared(at); if (d < bd && n.e.some(x => !x.road)) { bd = d; best = n; } }
+    best = this.nearestNode(at, true); void bd;
     if (!best) return null;
     const e = best.e.find(x => !x.road)!;
     const p = this.make(e, best, at.distanceTo(best.p) < 6 ? at.clone().setY(best.p.y) : best.p, kind);
@@ -114,6 +114,62 @@ export class Crowd {
     p.pinned = true; p.free = true; p.speed = 0; p.yaw = yaw; p.pos.copy(at);
     if (shirt !== undefined) this.paint(p.slot, new THREE.Color(shirt));
     return p;
+  }
+  // ---- spatial grid over footway nodes (20 m cells) so lookups stay fast on the big map
+  private grid = new Map<string, Node[]>();
+  private buildGrid() {
+    this.grid.clear();
+    for (const n of this.nodes) { const k = `${Math.floor(n.p.x / 20)},${Math.floor(n.p.z / 20)}`; let l = this.grid.get(k); if (!l) { l = []; this.grid.set(k, l); } l.push(n); }
+  }
+  /** nearest node (optionally only ones with a pavement edge), searching outward ring by ring */
+  nearestNode(p: THREE.Vector3, footOnly = true, maxD = 1e9): Node | null {
+    const cx = Math.floor(p.x / 20), cz = Math.floor(p.z / 20);
+    let best: Node | null = null, bd = maxD * maxD;
+    for (let r = 0; r < 200; r++) {
+      if (best && (r - 1) * 20 > Math.sqrt(bd)) break;
+      if (r * 20 > maxD + 20) break;
+      for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) {
+        if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
+        for (const n of this.grid.get(`${cx + i},${cz + j}`) ?? []) {
+          if (footOnly && !n.e.some(e => !e.road)) continue;
+          const d = (n.p.x - p.x) ** 2 + (n.p.z - p.z) ** 2;
+          if (d < bd) { bd = d; best = n; }
+        }
+      }
+    }
+    return best;
+  }
+  /** A* along footways and crossings; returns waypoints from near `a` to near `b` (empty if none) */
+  footPath(a: THREE.Vector3, b: THREE.Vector3): THREE.Vector3[] {
+    const s = this.nearestNode(a, false, 60), t = this.nearestNode(b, false, 60);
+    if (!s || !t) return [];
+    const g = new Map<Node, number>([[s, 0]]), came = new Map<Node, Node>(), open = new Map<Node, number>([[s, s.p.distanceTo(t.p)]]);
+    let it = 0;
+    while (open.size && it++ < 8000) {
+      let cur: Node | null = null, bf = 1e18;
+      for (const [n, f] of open) if (f < bf) { bf = f; cur = n; }
+      if (!cur) break;
+      open.delete(cur);
+      if (cur === t) break;
+      for (const e of cur.e) {
+        const o = e.a === cur ? e.b : e.a, c = (g.get(cur) ?? 0) + e.len;
+        if (c < (g.get(o) ?? 1e18)) { g.set(o, c); came.set(o, cur); open.set(o, c + o.p.distanceTo(t.p)); }
+      }
+    }
+    if (!came.has(t) && s !== t) return [];
+    const out: THREE.Vector3[] = [];
+    for (let n: Node | undefined = t; n; n = came.get(n)) { out.unshift(n.p.clone()); if (n === s) break; }
+    return out;
+  }
+  /** footway nodes between minD and maxD from a point */
+  nodesAround(p: THREE.Vector3, minD: number, maxD: number) {
+    const out: Node[] = [];
+    const r = Math.ceil(maxD / 20), cx = Math.floor(p.x / 20), cz = Math.floor(p.z / 20);
+    for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) for (const n of this.grid.get(`${cx + i},${cz + j}`) ?? []) {
+      const d = Math.hypot(n.p.x - p.x, n.p.z - p.z);
+      if (d > minD && d < maxD && n.e.some(e => !e.road)) out.push(n);
+    }
+    return out;
   }
   remove(p: Ped) { p.alive = false; p.down = 0; p.pinned = false; }
 
@@ -210,7 +266,7 @@ export class Crowd {
   /** put an off-network ped back on the nearest footway edge */
   private rejoin(p: Ped) {
     let best: Node | null = null, bd = 1e18;
-    for (const n of this.nodes) { const d = n.p.distanceToSquared(p.pos); if (d < bd && n.e.some(x => !x.road)) { bd = d; best = n; } }
+    best = this.nearestNode(p.pos, true); if (best) bd = best.p.distanceToSquared(p.pos);
     if (!best) return;
     const e = best.e.find(x => !x.road)!;
     p.edge = e; p.fwd = e.a === best; p.s = 0;

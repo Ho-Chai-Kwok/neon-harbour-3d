@@ -104,7 +104,7 @@ export class Strangers {
     ], p.pos);
   }
   private nodeAround(from: THREE.Vector3, minD: number, maxD: number) {
-    const ns = this.g.crowd.nodes.filter(n => { const d = n.p.distanceTo(from); return d > minD && d < maxD && n.e.some(e => !e.road); });
+    const ns = this.g.crowd.nodesAround(from, minD, maxD);
     return (ns.length ? ns[Math.floor(Math.random() * ns.length)].p : from).clone();
   }
   private start(kind: TaskKind, p: Ped, reward: number) {

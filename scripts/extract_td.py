@@ -7,7 +7,7 @@ import mapbox_vector_tile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src = os.path.join(ROOT, 'sources', 'td', 'road-rules.pmtiles')
 out = os.path.join(ROOT, 'sources', 'td', 'mongkok_td.geojson')
-LAT0, LON0, R = 22.3187, 114.1694, 0.012
+LAT0, LON0, R = 22.3075, 114.1720, 0.022   # Mong Kok down to the Tsim Sha Tsui waterfront
 r = Reader(MmapSource(open(src, 'rb')))
 Z = 15
 def t2ll(x, y, z):
@@ -18,7 +18,7 @@ def t2ll(x, y, z):
 def ll2t(lat, lon, z):
     n = 2 ** z
     return int((lon + 180) / 360 * n), int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n)
-x0, y0 = ll2t(LAT0 + R, LON0 - R, Z); x1, y1 = ll2t(LAT0 - R, LON0 + R, Z)
+x0, y0 = ll2t(LAT0 + R, LON0 - R * 0.75, Z); x1, y1 = ll2t(LAT0 - R, LON0 + R * 0.75, Z)
 feats = []
 for tx in range(x0, x1 + 1):
     for ty in range(y0, y1 + 1):

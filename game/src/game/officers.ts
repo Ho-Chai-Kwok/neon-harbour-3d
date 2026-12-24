@@ -8,7 +8,7 @@ import { rng } from '../core/data';
 // 1-2 stars: they run in to arrest. 3+ stars: they keep their distance and shoot.
 export interface Officer {
   rig: Rig; body: RAPIER.RigidBody; col: RAPIER.Collider; pos: THREE.Vector3; yaw: number;
-  hp: number; dead: boolean; deadT: number; shootT: number; speed: number; hurtT: number; flash: number; strafe: number;
+  hp: number; dead: boolean; deadT: number; shootT: number; speed: number; hurtT: number; flash: number; strafe: number; path: THREE.Vector3[]; repath: number;
 }
 
 export class Officers {
@@ -21,6 +21,8 @@ export class Officers {
   onKilled: ((o: Officer) => void) | null = null;
   onShot: ((from: THREE.Vector3) => void) | null = null;
   seesPlayer = false;
+  /** footway route finder (set by the game) */
+  pathfind: ((a: THREE.Vector3, b: THREE.Vector3) => THREE.Vector3[]) | null = null;
   constructor(public phys: Physics, public scene: THREE.Scene) {
     this.ctrl = phys.world.createCharacterController(0.02);
     this.ctrl.enableAutostep(0.35, 0.2, true);
@@ -41,7 +43,7 @@ export class Officers {
     const R = this.phys.R;
     const body = this.phys.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(at.x, at.y + 0.2, at.z));
     const col = this.phys.world.createCollider(R.ColliderDesc.capsule(0.55, 0.28).setTranslation(0, 0.85, 0).setCollisionGroups(groups(G.PED, G.WORLD | G.CAR)), body);
-    this.list.push({ rig, body, col, pos: at.clone(), yaw: 0, hp: 3, dead: false, deadT: 0, shootT: 1 + this.r(), speed: 0, hurtT: 0, flash: 0, strafe: this.r() < 0.5 ? -1 : 1 });
+    this.list.push({ rig, body, col, pos: at.clone(), yaw: 0, hp: 3, dead: false, deadT: 0, shootT: 1 + this.r(), speed: 0, hurtT: 0, flash: 0, strafe: this.r() < 0.5 ? -1 : 1, path: [], repath: 0 });
   }
   clear() { for (const o of this.list) this.remove(o); this.list = []; }
   private remove(o: Officer) { this.scene.remove(o.rig.root); this.phys.world.removeRigidBody(o.body); }
@@ -65,14 +67,21 @@ export class Officers {
       if (los) this.seesPlayer = true;
       let move = new THREE.Vector3();
       let speed = 0;
+      // out of sight or far: walk the pavements towards the player instead of into walls
+      o.repath -= dt;
+      if ((!los || dist > 14) && this.pathfind && (o.repath <= 0 || !o.path.length)) { o.path = this.pathfind(o.pos, player); o.repath = 3; }
+      while (o.path.length && Math.hypot(o.path[0].x - o.pos.x, o.path[0].z - o.pos.z) < 1.5) o.path.shift();
+      const viaPath = (!los || dist > 14) && o.path.length > 0;
+      if (viaPath) toP.set(o.path[0].x - o.pos.x, 0, o.path[0].z - o.pos.z);
+      // within arm's reach at low alert: arrest, whatever the sight line says (arcades block the ray)
+      if (level <= 2 && dist < 1.7 && !playerInCar && !hidden) arrest(dt);
       if (level <= 2 || !los) {
         // close in (arrest), or search toward the player's position
-        if (dist > (hidden ? 4 : 1.4)) { move = toP.clone().normalize(); speed = dist > 8 ? 5.0 : 3.2; }
+        if (viaPath || dist > (hidden ? 4 : 1.4)) { move = toP.clone().normalize(); speed = dist > 8 ? 5.0 : 3.2; }
         else if (hidden) { /* wait outside the door */ }
-        else if (!playerInCar && level <= 2) arrest(dt);
       } else {
         // armed response: hold 8-18 m, strafe, shoot
-        if (dist > 18) { move = toP.clone().normalize(); speed = 4.6; }
+        if (viaPath || dist > 18) { move = toP.clone().normalize(); speed = 4.6; }
         else if (dist < 7) { move = toP.clone().normalize().negate(); speed = 2.5; }
         else { move = new THREE.Vector3(toP.z, 0, -toP.x).normalize().multiplyScalar(o.strafe); speed = 1.6; if (this.r() < dt * 0.3) o.strafe *= -1; }
         o.shootT -= dt;
@@ -87,7 +96,9 @@ export class Officers {
       o.yaw = Math.atan2(toP.x, toP.z);
       const want = move.multiplyScalar(speed * dt);
       want.y = -0.2;
-      this.ctrl.computeColliderMovement(o.col, { x: want.x, y: want.y, z: want.z }, undefined, groups(0xffff, G.WORLD | G.CAR));
+      // on a footway route they follow the pavement (which runs under arcades and podiums), so only cars block them;
+      // chasing directly, walls block them too
+      this.ctrl.computeColliderMovement(o.col, { x: want.x, y: want.y, z: want.z }, undefined, viaPath ? groups(0xffff, G.CAR) : groups(0xffff, G.WORLD | G.CAR));
       const mv = this.ctrl.computedMovement();
       const t = o.body.translation();
       o.body.setNextKinematicTranslation({ x: t.x + mv.x, y: Math.max(0, t.y + mv.y), z: t.z + mv.z });

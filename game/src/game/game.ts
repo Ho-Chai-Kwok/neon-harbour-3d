@@ -19,6 +19,7 @@ import { Combat } from './combat';
 import { Interiors } from './interiors';
 import { Strangers } from './strangers';
 import { Dialog } from '../ui/dialog';
+import { MapEdge } from '../world/edge';
 
 export interface Ctx {
   scene: THREE.Scene; camera: THREE.PerspectiveCamera; R: Renderer; phys: Physics; city: City; meta: Meta;
@@ -31,7 +32,7 @@ const HOSPITAL = new THREE.Vector3(48, 0, 270);    // fictional clinic, south en
 
 export class Game {
   street!: StreetLevel; hud!: Hud; crowd!: Crowd; graph!: RoadGraph; traffic!: Traffic; police!: Police; missions!: Missions;
-  combat!: Combat; interiors!: Interiors; strangers!: Strangers; dialog!: Dialog;
+  combat!: Combat; interiors!: Interiors; strangers!: Strangers; dialog!: Dialog; edge!: MapEdge;
   /** set when something this frame already used the E key */
   consumeE = false;
   stats = { robberies: 0, holdups: 0, kills: 0, copKills: 0, favours: 0 };
@@ -55,6 +56,7 @@ export class Game {
     this.street = new StreetLevel(c.scene, c.meta, c.roads, c.city);
     await this.street.init(progress);
     c.city.detailBuilder = (ch) => this.street.buildChunkDetail(ch);
+    this.edge = new MapEdge(c.scene, c.meta, c.phys, this.street.tiles);
     progress(0.9, 'Traffic, minibuses and people…');
     this.crowd = new Crowd(c.scene, c.foot, c.meta, this.street.signals);
     this.graph = new RoadGraph(c.roads, this.street.signals);
@@ -65,6 +67,7 @@ export class Game {
     for (const d of MISSIONS) d.giver.copy(this.snapFoot(d.giver));
     this.missions = new Missions(this);
     this.dialog = new Dialog();
+    this.c.city.onData = (ch) => this.hud?.paintChunk(ch);
     this.combat = new Combat(this);
     this.interiors = new Interiors(this);
     this.strangers = new Strangers(this);
@@ -83,6 +86,7 @@ export class Game {
     };
     this.crowd.onAttackPlayer = (_p, dmg) => this.hurt(dmg);
     const off = this.police.officers;
+    off.pathfind = (a, b) => this.crowd.footPath(a, b);
     off.onShootPlayer = (dmg, from) => { if (this.playerCar) { this.playerCar.damage(dmg * 1.5); this.hurt(dmg * 0.3, from); } else this.hurt(dmg, from); };
     off.onShot = (from) => this.audio.gunshot('pistol', from.distanceTo(this.c.player.position));
     off.onKilled = (o) => { this.stats.copKills++; this.crime('copkill', o.pos); this.combat.dropAmmo(o.pos, 'pistol', 12); };
@@ -121,9 +125,8 @@ export class Game {
     this.audio.hurt(); this.hud.hurt();
   }
   snapFoot(p: THREE.Vector3) {
-    let best = p, bd = 1e9;
-    for (const n of this.crowd.nodes) { const d = n.p.distanceToSquared(p); if (d < bd && n.e.some(e => !e.road)) { bd = d; best = n.p; } }
-    return best.clone();
+    const n = this.crowd.nearestNode(p, true);
+    return (n ? n.p : p).clone();
   }
   applySettings() {
     const q = (localStorage.getItem('nh-quality') as Quality) || this.c.R.quality;
@@ -219,6 +222,7 @@ export class Game {
     else c.cam.update(dt, c.input, f, this.combat.aiming ? { dist: 2.3, height: 1.55, shoulder: 0.55 } : {});
     if (!this.interiors.inside) c.city.update(c.camera.position);
     c.sky.update(sdt, f, c.camera.position);
+    this.edge.update(shared.uTime.value);
     c.R.renderer.toneMappingExposure = this.interiors?.inside ? 0.85 : 0.8 + 0.1 * (1 - shared.uNight.value);
     this.street.update(sdt, c.camera.position);
     this.police.sync(this.t);
@@ -247,6 +251,7 @@ export class Game {
     this.dialog.update(inp, c.player.position);
     if (this.dialog.open) this.consumeE = true;
     this.interiors.update(dt);
+    if (!this.interiors.inside && this.edge.nearLandEdge(this.focus()) < 14 && !this.hud.hasPrompt()) this.hud.prompt('地圖邊界 Edge of the map: Kowloon continues in a future update');
     if (!this.interiors.inside) this.strangers.update(dt);
     this.combat.update(dt);
     const inside = !!this.interiors.inside;
@@ -301,7 +306,10 @@ export class Game {
     this.lastStreet = this.t;
     let best: { en: string; tc: string } | null = null, bd = 45;
     for (const l of this.c.meta.labels) { const d = Math.hypot(l.p[0] - p.x, l.p[1] - p.z); if (d < bd) { bd = d; best = l; } }
-    this.hud.setStreet(best?.tc ?? '旺角', best?.en ?? 'Mong Kok');
+    // off the named streets: say which district you're in
+    const z = this.worldFocus().z;
+    const [dtc, den] = z < 450 ? ['旺角', 'Mong Kok'] : z < 1050 ? ['油麻地', 'Yau Ma Tei'] : z < 1750 ? ['佐敦', 'Jordan'] : z < 2860 ? ['尖沙咀', 'Tsim Sha Tsui'] : ['維多利亞港', 'Victoria Harbour'];
+    this.hud.setStreet(best?.tc ?? dtc, best?.en ?? den);
   }
   private updateAudio(p: THREE.Vector3) {
     let nearC: 'go' | 'flash' | 'stop' | null = null, nd = 99;

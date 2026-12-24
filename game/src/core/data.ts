@@ -19,6 +19,8 @@ export interface Meta {
   crossings: Crossing[]; stops: { p: V2; n: string; ne: string }[];
   labels: { en: string; tc: string; p: V2; d: V2 }[]; bridges: V2[][]; buildings: number; credits: string[];
   nsr: V2[][]; buslanes: V2[][];
+  /** chunk grid origin and playable bounds [minx, minz, maxx, maxz]; edge segments [ax, az, bx, bz, coast]; harbour polygons */
+  min?: V2; bounds?: [number, number, number, number]; edge?: number[][]; water?: V2[][]; playable?: V2[];
 }
 export interface RoadWay { cls: string; lanes: number; oneway: boolean; name: string; tc: string; nodes: string[]; isolated?: boolean }
 export interface Roads { nodes: Record<string, V2>; ways: RoadWay[]; signals: V2[] }
@@ -33,7 +35,7 @@ export const loadMeta = () => j<Meta>('meta.json');
 export const loadChunk = (k: string) => j<Chunk>(`chunks/${k}.json`);
 export const loadRoads = () => j<Roads>('roads.json');
 export const loadFootways = () => j<V2[][]>('footways.json');
-export const loadSkyline = () => j<{ h: number; p: V2[] }[]>('skyline.json');
+export const loadSkyline = () => j<{ h: number; p: V2[]; c?: string; far?: number }[]>('skyline.json');
 
 // Small seeded RNG used everywhere so the city looks the same on every visit.
 export function rng(seed: number) {

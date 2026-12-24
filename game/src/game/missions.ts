@@ -90,10 +90,12 @@ export class Missions {
         { text: 'Go to the <b>Shanghai Street</b> corner.', target: new THREE.Vector3(-146, 0, 38), radius: 8,
           enter: (gg) => { if (!gg.combat.owned.has('pistol')) gg.combat.give('pistol', 24); else gg.combat.give('pistol', 12); gg.hud.toast('手槍 Pistol <small>+ ammo</small>', 1.6); } },
         { text: 'Take out the <b>Shanghai Street crew</b>. They come in waves.', time: 180,
-          enter: (gg) => { this.wave = 0; this.spawnWave(gg); },
+          // the police stay away until the last wave is down (shots and bodies still count afterwards)
+          enter: (gg) => { this.wave = 0; gg.police.clear(); gg.police.hold = true; this.spawnWave(gg); },
           check: (gg) => {
             if (!this.peds.length || !this.peds.every(p => p.dead || !p.alive)) return false;
             if (this.wave < 3) { this.spawnWave(gg); return false; }
+            gg.police.hold = false;
             return true;
           } },
       ];
@@ -175,6 +177,7 @@ export class Missions {
   private clock: number | null = null;
   private cleanup() {
     this.clock = null;
+    this.g.police.hold = false;
     for (const q of this.peds) q.pinned = false;
     this.peds = [];
     if (this.cashVan) { if (!this.cashVan.wrecked && this.g.playerCar !== this.cashVan) this.cashVan.dispose(this.g.c.scene); this.cashVan = null; }

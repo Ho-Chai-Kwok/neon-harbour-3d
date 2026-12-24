@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Neon Harbour data pipeline: Mong Kok district.
+"""Neon Harbour data pipeline: Mong Kok, Yau Ma Tei and Tsim Sha Tsui, down to Victoria Harbour.
 
 Reproducible with one command:  python3 scripts/build_district.py
 (see scripts/README.md for where the source files come from)
@@ -20,6 +20,7 @@ import json, math, os, sys, hashlib, xml.etree.ElementTree as ET
 from collections import defaultdict
 
 import geopandas as gpd
+import pandas as pd
 import pyproj
 from shapely.geometry import (LineString, MultiLineString, MultiPolygon, Point, Polygon, box,
                               mapping)
@@ -31,7 +32,9 @@ OUT = os.path.join(ROOT, 'game', 'public', 'data')
 
 # District: 750 m x 600 m centred on the Nathan Road / Argyle Street junction (HK1980 grid).
 E0, N0 = 835496.4, 820026.6          # computed from OSM way intersection, see PLAN.md
-HALF_X, HALF_Z = 375.0, 300.0
+HALF_X, HALF_Z = 375.0, 300.0      # the original Mong Kok block (kept for labels and checks)
+# playable area: Mong Kok (north) to the Tsim Sha Tsui waterfront (south), local metres
+MINX, MAXX, MINZ, MAXZ = -480.0, 760.0, -300.0, 2960.0
 MARGIN = 60.0                        # buildings this far outside still get full detail (edge of view)
 CHUNK = 100.0
 GROUND_MPD = 5.0                     # typical Mong Kok street level (median base mPD of street blocks)
@@ -99,6 +102,18 @@ STREET_TC = {
     'Pitt Street': '碧街', 'Kansu Street': '甘肅街', 'Hamilton Street': '咸美頓街',
     'Wing Sing Lane': '永星里', 'Tung Kun Street': '東莞街', 'Saigon Street': '西貢街',
     'Man Ming Lane': '文明里', 'Tak Shing Street': '德成街',
+    # Yau Ma Tei, Jordan, Tsim Sha Tsui
+    'Jordan Road': '佐敦道', 'Austin Road': '柯士甸道', 'Salisbury Road': '梳士巴利道', 'Peking Road': '北京道',
+    'Haiphong Road': '海防道', 'Kimberley Road': '金巴利道', 'Granville Road': '加連威老道', 'Cameron Road': '金馬倫道',
+    'Carnarvon Road': '加拿分道', 'Hankow Road': '漢口道', 'Ashley Road': '亞士厘道', 'Lock Road': '樂道',
+    'Middle Road': '中間道', 'Mody Road': '麼地道', 'Chatham Road South': '漆咸道南', 'Hanoi Road': '河內道',
+    'Prat Avenue': '寶勒巷', 'Hart Avenue': '赫德道', 'Observatory Road': '天文臺道', 'Humphreys Avenue': '堪富利士道',
+    'Bowring Street': '寶靈街', 'Pilkem Street': '庇利金街', 'Parkes Street': '白加士街', 'Woosung Street': '吳松街',
+    'Temple Street': '廟街', 'Ning Po Street': '寧波街', 'Pak Hoi Street': '北海街', 'Public Square Street': '眾坊街',
+    'Gascoigne Road': '加士居道', 'Battery Street': '炮台街', 'Shek Lung Street': '石龍街', 'Kowloon Park Drive': '九龍公園徑',
+    'Nanking Street': '南京街', 'Cheong Lok Street': '長樂街', 'Kwun Chung Street': '官涌街', 'Bowring': '寶靈街',
+    'Hillwood Road': '山林道', 'Kimberley Street': '金巴利街', 'Knutsford Terrace': '諾士佛臺', 'Mody Lane': '麼地里',
+    'Avenue of Stars': '星光大道', 'Tsim Sha Tsui Promenade': '尖沙咀海濱長廊', 'Star Ferry': '天星碼頭',
 }
 
 
@@ -143,7 +158,7 @@ def derive_streets(near, sidewalk, bunion, osm_lines):
         ds = [edge.distance(ln.interpolate(f, normalized=True)) for f in (0.2, 0.35, 0.5, 0.65, 0.8)]
         ds.sort()
         med = ds[2]
-        return 3.2 <= med <= 11.0
+        return 3.2 <= med <= 19.0   # up to ~38 m kerb to kerb: Nathan Road, Salisbury Road
     out = []
     for path in paths:
         if len(path) < 4: continue
@@ -263,17 +278,43 @@ def node_network(roads, nodes, blocked, near, gap=14.0, snap=1.5, gap_derived=32
     iso = 0
     for rr in new_roads:
         if comp[rr['nodes'][0]] != main_c: rr['isolated'] = True; iso += 1
-    print(f'road network: {len(roads)} ways -> {len(new_roads)} noded segments, {joined} gaps joined, {dropped} spurs dropped, {iso} isolated')
+    # isolated pieces that were only guessed from open space are dropped (they were usually courtyards or car parks)
+    before = len(new_roads)
+    new_roads = [rr for rr in new_roads if not (rr.get('isolated') and rr['cls'] == 'derived')]
+    print(f'road network: {len(roads)} ways -> {before} noded segments, {joined} gaps joined, {dropped} spurs dropped, {iso} isolated, {before - len(new_roads)} isolated guesses dropped')
     return new_roads, new_nodes
 
 
 def main():
     os.makedirs(os.path.join(OUT, 'chunks'), exist_ok=True)
-    district = box(E0 - HALF_X, N0 - HALF_Z, E0 + HALF_X, N0 + HALF_Z)
+    # the whole playable rectangle, in HK1980 (north is +N, our z is south)
+    full = box(E0 + MINX, N0 - MAXZ, E0 + MAXX, N0 - MINZ)
+    # ---------------- pedestrian network (Mong Kok file + the Yau Tsim Mong file, de-duplicated) ----------------
+    P1 = gpd.read_parquet(os.path.join(SRC, 'landsd', 'mong_kok_pedestrian.parquet')).to_crs(2326)
+    P2 = gpd.read_parquet(os.path.join(SRC, 'landsd', 'ytm_pedestrian.parquet')).to_crs(2326)
+    P2 = P2[~P2.route_id.isin(set(P1.route_id))]
+    P = gpd.GeoDataFrame(pd.concat([P1[['route_id', 'kind', 'location', 'name', 'geometry']], P2[['route_id', 'kind', 'location', 'name', 'geometry']]], ignore_index=True), crs=2326)
+    # ---------------- land and sea ----------------
+    # land = everywhere people walk or buildings stand, closed up; sea = what is left that reaches the harbour
+    Ball = gpd.read_parquet(os.path.join(SRC, 'landsd', 'ytm_buildings.parquet')).to_crs(2326)
+    big = box(E0 + MINX - 400, N0 - MAXZ - 700, E0 + MAXX + 400, N0 - MINZ + 100)
+    land = unary_union([g.buffer(14, resolution=4) for g in P.geometry if g is not None and g.intersects(big)] +
+                       [g.buffer(8, resolution=4) for g in Ball.geometry if g is not None and g.intersects(big)])
+    land = land.buffer(35, resolution=4).buffer(-35, resolution=4)
+    sea_all = big.difference(land)
+    south_edge = box(big.bounds[0], big.bounds[1], big.bounds[2], big.bounds[1] + 50)
+    sea = unary_union([g for g in (sea_all.geoms if hasattr(sea_all, 'geoms') else [sea_all]) if g.intersects(south_edge) and g.area > 20000])
+    sea = sea.simplify(2.0)
+    district = full.difference(sea).buffer(0)
+    if isinstance(district, MultiPolygon):
+        district = max(district.geoms, key=lambda g: g.area)
+    district = district.simplify(1.5)
     near = district.buffer(MARGIN, join_style=2)
 
     # ---------------- buildings ----------------
-    B = gpd.read_parquet(os.path.join(SRC, 'landsd', 'mong_kok_buildings.parquet')).to_crs(2326)
+    B1 = gpd.read_parquet(os.path.join(SRC, 'landsd', 'mong_kok_buildings.parquet')).to_crs(2326)
+    B2 = Ball[~Ball.BuildingID.isin(set(B1.BuildingID))]
+    B = gpd.GeoDataFrame(pd.concat([B1, B2], ignore_index=True), crs=2326)
     B = B[B.BuildingBlockType.isin(['Tower', 'Podium', 'Open-sided Structure'])]
     B = B[B.intersects(near)].copy()
     # dedupe identical footprints (LandsD sometimes lists the same block twice)
@@ -287,14 +328,17 @@ def main():
 
     chunks = defaultdict(list)
     collide = defaultdict(list)
+    far_lod = []
     n_b = 0
     for _, r in B.iterrows():
         g = r.geometry.buffer(0)
         if g.is_empty:
             continue
         parts = g.geoms if isinstance(g, MultiPolygon) else [g]
-        top = float(r.base_mpd + r.height) if r.height and r.height > 0 else float(r.base_mpd + 9)
-        base = float(r.base_mpd)
+        bm = float(r.base_mpd) if r.base_mpd == r.base_mpd and r.base_mpd is not None else GROUND_MPD   # NaN-safe
+        hh = float(r.height) if r.height == r.height and r.height is not None else 0.0
+        top = bm + hh if hh > 0 else bm + 9
+        base = bm
         y0 = round(max(0.0, base - GROUND_MPD), 2) if base - GROUND_MPD > 1.5 else 0.0
         h = round(top - GROUND_MPD - y0, 2)
         if h < 2.0:
@@ -305,7 +349,7 @@ def main():
             ps = p.simplify(0.25, preserve_topology=True)
             c = ps.centroid
             cx, cz = L(c.x, c.y)
-            key = f'{math.floor((cx + HALF_X) / CHUNK)}_{math.floor((cz + HALF_Z) / CHUNK)}'
+            key = f'{math.floor((cx - MINX) / CHUNK)}_{math.floor((cz - MINZ) / CHUNK)}'
             kind = 'podium' if r.BuildingBlockType == 'Podium' else (
                 'open' if r.BuildingBlockType == 'Open-sided Structure' else
                 ('tower' if h > 45 else 'tonglau'))
@@ -321,10 +365,12 @@ def main():
             if len(pc.exterior.coords) > 40:
                 pc = pc.convex_hull if pc.convex_hull.area < pc.area * 1.08 else p.simplify(1.5, preserve_topology=True)
             collide[key].append({'y': y0, 'h': h, 'p': ring(list(pc.exterior.coords)[:-1])})
+            if h > 12 and p.area > 40:
+                pf = p.simplify(1.5, preserve_topology=True)
+                far_lod.append({'h': round(y0 + h, 1), 'c': key, 'p': ring(list(pf.exterior.coords)[:-1])})
             n_b += 1
 
     # ---------------- pedestrian network ----------------
-    P = gpd.read_parquet(os.path.join(SRC, 'landsd', 'mong_kok_pedestrian.parquet')).to_crs(2326)
     P = P[(P.location == 'Outdoor') & P.intersects(near)]
     foot_kinds = {'Footway', 'RunIn', 'Traffic Island', 'Park walkway', 'Ramp'}
     footways = [g for g, k in zip(P.geometry, P.kind) if k in foot_kinds]
@@ -382,10 +428,10 @@ def main():
     for part in (sidewalk.geoms if isinstance(sidewalk, MultiPolygon) else [sidewalk]):
         # split big sidewalk polygons into 100 m tiles so they stream with the chunks
         minx, miny, maxx, maxy = part.bounds
-        for gx in range(math.floor((minx - E0 + HALF_X) / CHUNK), math.floor((maxx - E0 + HALF_X) / CHUNK) + 1):
-            for gz in range(math.floor((-(maxy - N0) + HALF_Z) / CHUNK), math.floor((-(miny - N0) + HALF_Z) / CHUNK) + 1):
-                ex0 = E0 - HALF_X + gx * CHUNK
-                nz1 = N0 + HALF_Z - gz * CHUNK
+        for gx in range(math.floor((minx - E0 - MINX) / CHUNK), math.floor((maxx - E0 - MINX) / CHUNK) + 1):
+            for gz in range(math.floor((-(maxy - N0) - MINZ) / CHUNK), math.floor((-(miny - N0) - MINZ) / CHUNK) + 1):
+                ex0 = E0 + MINX + gx * CHUNK
+                nz1 = N0 - MINZ - gz * CHUNK
                 cell = box(ex0, nz1 - CHUNK, ex0 + CHUNK, nz1)
                 piece = part.intersection(cell)
                 if not piece.is_empty:
@@ -429,13 +475,47 @@ def main():
 
     # footway polylines (for pedestrians AI) in district
     foot_out = []
-    for g in footways:
-        for ln in lines_of(g.intersection(near)):
-            if ln.length >= 2:
-                foot_out.append([L(*c) for c in ln.simplify(0.5).coords])
+    flines = [ln for g in footways for ln in lines_of(g.intersection(near)) if ln.length >= 1]
+    # make it one walkable network: join loose ends to the nearest footway or crossing within 4 m,
+    # then split every line where it meets another (T-junctions are not shared vertices in the source)
+    from shapely.strtree import STRtree
+    from shapely.ops import nearest_points
+    import shapely
+    xlines = [ln for g, _ in crossings for ln in lines_of(g.intersection(near))]
+    allp = flines + xlines
+    tree = STRtree(allp)
+    keyf = lambda c: (round(c[0] * 2), round(c[1] * 2))
+    degf = defaultdict(int)
+    for ln in allp: degf[keyf(ln.coords[0])] += 1; degf[keyf(ln.coords[-1])] += 1
+    joined_f = 0
+    for i, ln in enumerate(flines):
+        cs = list(ln.coords)
+        for end in (0, -1):
+            c = cs[end]
+            if degf[keyf(c)] > 1: continue
+            P_ = Point(c); best, bd = None, 4.0
+            for j in tree.query(P_.buffer(4.0)):
+                if allp[j] is ln: continue
+                d = allp[j].distance(P_)
+                if 0.01 < d < bd: best, bd = j, d
+            if best is None: continue
+            q = nearest_points(allp[best], P_)[0].coords[0]
+            cs = cs + [q] if end == -1 else [q] + cs
+            joined_f += 1
+        flines[i] = LineString(cs)
+    noded = unary_union(shapely.set_precision(MultiLineString([list(l.coords) for l in flines + xlines]), 0.05))
+    xu = unary_union([x.buffer(0.3) for x in xlines]) if xlines else Polygon()
+    for ln in lines_of(noded):
+        if ln.length < 0.5: continue
+        if not xu.is_empty and xu.contains(ln): continue      # crossings are added by the game from meta.crossings
+        foot_out.append([L(*c) for c in ln.simplify(0.4).coords])
+    print('footways: joined', joined_f, 'loose ends;', len(foot_out), 'segments')
 
     # ---------------- derived street centrelines (streets missing from the OSM extract) ----------------
     derived = derive_streets(near, sidewalk, bunion, [LineString([nodes[r] for r in w['nodes']]) for w in roads])
+    # parks and plazas are open space too, but not streets: drop centrelines that run mostly through them
+    park = unary_union([g.buffer(10) for g, k in zip(P.geometry, P.kind) if k == 'Park walkway'])
+    derived = [ln for ln in derived if park.is_empty or ln.intersection(park).length < 0.3 * ln.length]
     # TD rules: pedestrian zones (no traffic), bus lanes, no-stopping kerbs (double yellow lines)
     td_nsr, td_bus, td_ped = [], [], []
     try:
@@ -494,10 +574,11 @@ def main():
     # ---------------- skyline (outside district) ----------------
     sky = []
     try:
-        S = gpd.read_parquet(os.path.join(SRC, 'landsd', 'ytm_buildings.parquet')).to_crs(2326)
-        ring_area = box(E0 - 1400, N0 - 1400, E0 + 1400, N0 + 1400).difference(near)
+        S = Ball
+        ring_area = box(E0 + MINX - 1200, N0 - MAXZ - 300, E0 + MAXX + 1200, N0 - MINZ + 1200).difference(near).difference(sea)
         S = S[S.intersects(ring_area) & (S.height > 20)]
         for g, hgt, base in zip(S.geometry, S.height, S.base_mpd):
+            if not (hgt == hgt and base == base): continue
             g = g.buffer(0)
             for p in (g.geoms if isinstance(g, MultiPolygon) else [g]):
                 if p.area < 60:
@@ -506,16 +587,50 @@ def main():
                 sky.append({'h': round(float(base + hgt - GROUND_MPD), 1), 'p': ring(list(pp.exterior.coords)[:-1])})
     except Exception as ex:
         print('skyline skipped:', ex)
+    sky += far_lod
+    # Hong Kong Island across the harbour: generic, procedurally placed towers (not modelled on real buildings),
+    # only there so the harbour has a far shore. Deterministic.
+    import random
+    rnd = random.Random(1997)
+    for i in range(420):
+        x = rnd.uniform(-2600, 2800)
+        z = 3780 + abs(rnd.gauss(0, 260)) + 30 * math.sin(x / 400)
+        w, d = rnd.uniform(18, 45), rnd.uniform(18, 40)
+        central = math.exp(-((x - 300) / 1100) ** 2)
+        h = rnd.uniform(25, 90) + central * rnd.uniform(0, 1) ** 2 * 260
+        a = rnd.uniform(-0.2, 0.2)
+        pts = [(-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2)]
+        sky.append({'h': round(h, 1), 'far': 1, 'p': [[round(x + px * math.cos(a) - pz * math.sin(a), 1), round(z + px * math.sin(a) + pz * math.cos(a), 1)] for px, pz in pts]})
+
+    # ---------------- map edge and water (for the game) ----------------
+    def loc_poly(g):
+        return [list(L(*c)) for c in list(g.exterior.coords)[:-1]]
+    edge = []
+    ext = list(district.exterior.coords)
+    for a, b in zip(ext[:-1], ext[1:]):
+        if math.dist(a, b) < 0.5: continue
+        mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+        dx, dy = b[0] - a[0], b[1] - a[1]; ln = math.hypot(dx, dy)
+        # outward normal: test both sides, whichever is outside the district
+        nx, ny = dy / ln, -dx / ln
+        out = Point(mx + nx * 3, my + ny * 3)
+        if district.contains(out): nx, ny = -nx, -ny; out = Point(mx + nx * 3, my + ny * 3)
+        coast = sea.buffer(6).contains(Point(mx + nx * 6, my + ny * 6))
+        edge.append([*L(*a), *L(*b), 1 if coast else 0])
+    water = [loc_poly(g) for g in (sea.geoms if hasattr(sea, 'geoms') else [sea]) if g.area > 1000]
 
     # ---------------- write ----------------
     meta = {'nsr': td_nsr, 'buslanes': td_bus, 'origin_hk1980': [E0, N0], 'half': [HALF_X, HALF_Z], 'chunk': CHUNK, 'ground_mpd': GROUND_MPD,
+            'min': [MINX, MINZ], 'bounds': [MINX, MINZ, MAXX, MAXZ], 'edge': edge, 'water': water,
+            'playable': loc_poly(district),
             'chunks': sorted(set(chunks) | set(sw_chunks)), 'crossings': cross_out, 'stops': stops,
             'labels': labels, 'bridges': bridge_out, 'buildings': n_b,
             'credits': ['Building footprints, heights and 3D Pedestrian Network: Lands Department, HKSAR Government (CSDI Portal / DATA.GOV.HK)',
-                        'Roads, lanes, traffic signals and stops: © OpenStreetMap contributors (ODbL)']}
+                        'Roads, lanes, traffic signals and stops: © OpenStreetMap contributors (ODbL)',
+                        'Road rules (no-stopping kerbs, bus lanes, pedestrian zones): Transport Department, HKSAR Government, via hk-traffic-sign-map']}
     def dump(path, obj):
         with open(path, 'w', encoding='utf-8') as f:
-            json.dump(obj, f, ensure_ascii=False, separators=(',', ':'))
+            json.dump(obj, f, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
     dump(os.path.join(OUT, 'meta.json'), meta)
     for k in meta['chunks']:
         dump(os.path.join(OUT, 'chunks', f'{k}.json'),

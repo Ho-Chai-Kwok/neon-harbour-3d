@@ -21,9 +21,12 @@ export class Police {
   playerInCar = false;
   /** player is indoors: nobody can see them */
   hidden = false;
+  /** a job holds the police back (turf war): crimes don't raise the level */
+  hold = false;
   constructor(public phys: Physics, public scene: THREE.Scene, public graph: RoadGraph) { this.officers = new Officers(phys, scene); }
   get searching() { return this.level > 0 && this.seenAgo > 3; }
   crime(severity: number, at: THREE.Vector3, min = 0) {
+    if (this.hold) return false;
     const before = this.level;
     this.level = Math.min(5, Math.max(this.level + severity, min));
     if (this.level > 0) { this.lastKnown.copy(at); this.seenAgo = 0; this.cool = 0; }
@@ -67,7 +70,12 @@ export class Police {
     // drive: head for the player when seen, otherwise patrol the search area
     for (const u of this.units) {
       // close to a player on foot: pull up and send two officers out
-      if (!u.deployed && !this.playerInCar && u.v.position.distanceTo(player) < 24 && this.seenAgo < 3 && Math.abs(u.v.speed) < 14) {
+      // ...or as close as the roads allow (player in a pedestrian street): get out and go on foot
+      const dU = u.v.position.distanceTo(player);
+      const lastRoad = u.path.length >= 2 ? u.path[u.path.length - 2] : null;   // the path ends with a straight hop off the road
+      const atRoadEnd = !lastRoad || u.v.position.distanceTo(lastRoad) < 14;
+      const roadEnd = u.v.position.distanceTo(anchor) < 85 && dU < 95 && (atRoadEnd || u.stuck > 1.5);
+      if (!u.deployed && !this.playerInCar && (dU < 24 && this.seenAgo < 3 || roadEnd) && Math.abs(u.v.speed) < 14) {
         u.deployed = true;
         const side = new THREE.Vector3(u.v.forward().z, 0, -u.v.forward().x);
         for (const sgn of [1, -1]) this.officers.spawn(u.v.position.clone().addScaledVector(side, sgn * 1.9).setY(0.1));

@@ -40,7 +40,7 @@ export class Combat {
     const steel = new THREE.MeshStandardMaterial({ color: 0xd0d4d8, metalness: 0.9, roughness: 0.25 });
     const mk = (parts: [THREE.BufferGeometry, THREE.Material, number, number, number][]) => {
       const gr = new THREE.Group(); for (const [geo, m, x, y, z] of parts) { const me = new THREE.Mesh(geo, m); me.position.set(x, y, z); gr.add(me); }
-      gr.position.set(0, -0.56, 0.04); gr.visible = false; g.c.player.rig.armR.add(gr); return gr;
+      gr.position.set(0, -0.56, 0.04); gr.visible = false; g.c.player.rig.armL.add(gr); return gr;   // armL is the character's right arm (they face +z)
     };
     this.weaponMesh.set('bat', mk([[new THREE.CylinderGeometry(0.035, 0.022, 0.85, 8).rotateX(Math.PI / 2).translate(0, 0, 0.38), wood, 0, 0, 0]]));
     this.weaponMesh.set('knife', mk([[new THREE.BoxGeometry(0.03, 0.04, 0.12), dark, 0, 0, 0.02], [new THREE.BoxGeometry(0.012, 0.05, 0.2), steel, 0, 0, 0.18]]));
@@ -95,14 +95,14 @@ export class Combat {
   pose() {
     const g = this.g, rig = g.c.player.rig, d = this.def;
     if (!this.aiming || d.melee || g.playerCar) return;
-    rig.armR.rotation.set(-Math.PI / 2 - g.c.cam.pitch * 0.8, 0, 0);
-    rig.armL.rotation.set(d.id === 'pistol' ? -1.35 : -1.5, 0, d.id === 'pistol' ? -0.35 : -0.15);
+    rig.armL.rotation.set(-Math.PI / 2 - g.c.cam.pitch * 0.8, 0, 0);
+    rig.armR.rotation.set(d.id === 'pistol' ? -1.35 : -1.5, 0, d.id === 'pistol' ? 0.35 : 0.15);
   }
   private melee(d: WeaponDef) {
     const g = this.g, pl = g.c.player;
     this.cool = d.rate;
     g.audio.swing();
-    pl.rig.armR.rotation.x = d.id === 'fist' ? -1.6 : -2.3;
+    pl.rig.armL.rotation.x = d.id === 'fist' ? -1.6 : -2.3;
     const yaw = this.aiming ? g.c.cam.yaw + Math.PI : pl.yaw;
     const front = pl.position.clone().add(new THREE.Vector3(Math.sin(yaw) * (d.range * 0.7), 1, Math.cos(yaw) * (d.range * 0.7)));
     const p = g.crowd.hitAt(front, d.range * 0.75, d.dmg);

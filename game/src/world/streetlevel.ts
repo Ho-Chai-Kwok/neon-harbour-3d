@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Tiles } from './tiles';
 import type { Building, Meta, Roads, V2 } from '../core/data';
 import { inPoly, rng, signedArea } from '../core/data';
 import { shared } from '../render/shared';
@@ -27,7 +28,10 @@ export class StreetLevel {
     ac: new THREE.BoxGeometry(0.78, 0.48, 0.5), pole: new THREE.CylinderGeometry(0.03, 0.03, 1, 5),
     cloth: new THREE.PlaneGeometry(0.5, 0.75), bamboo: new THREE.CylinderGeometry(0.035, 0.035, 1, 5),
   };
+  tiles: Tiles;
+  private lampT = 0;
   constructor(public scene: THREE.Scene, public meta: Meta, public roads: Roads, public city: City) {
+    this.tiles = new Tiles(scene, 150);
     this.signals = new Signals(meta.crossings);
     for (const g of Object.values(this.shared)) g.userData.shared = true;
     for (const w of roads.ways) if (w.cls === 'primary' || w.cls === 'secondary') {
@@ -136,7 +140,7 @@ export class StreetLevel {
     }
     const m = new THREE.Mesh(gb.build(), this.markMat); m.receiveShadow = true; m.name = 'markings';
     const t = new THREE.Mesh(text.build(), this.textMat); t.name = 'road-text';
-    this.scene.add(m, t);
+    this.tiles.add(m, t);
   }
   private textAlong(gb: GeoBuilder, line: V2[], cell: AtlasCell, every: number, w: number, len: number) {
     let acc = every / 2;
@@ -206,7 +210,7 @@ export class StreetLevel {
       const M = new THREE.Matrix4(), q = new THREE.Quaternion();
       list.forEach((l, i) => { q.setFromAxisAngle(V(0, 1, 0), l.dir); M.compose(l.p, q, V(1, 1, 1)); im.setMatrixAt(i, M); });
       im.castShadow = shadow; im.computeBoundingSphere();
-      this.scene.add(im);
+      this.tiles.add(im);
       return im;
     };
     inst(pole, grey, lamps, true); inst(arm, grey, lamps); inst(head, grey, lamps);
@@ -260,7 +264,7 @@ export class StreetLevel {
     const pm = new THREE.InstancedMesh(pole, grey, poles.length);
     const M = new THREE.Matrix4();
     poles.forEach((p, i) => { M.makeTranslation(p.p.x, p.p.y, p.p.z); pm.setMatrixAt(i, M); });
-    pm.computeBoundingSphere(); this.scene.add(pm);
+    pm.computeBoundingSphere(); this.tiles.add(pm);
     const housing = new THREE.BoxGeometry(0.34, 1.0, 0.25).translate(0, -0.35, 0.14);
     const hm = new THREE.InstancedMesh(housing, new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.6 }), heads.length / 3 + 1);
     let hi = 0;
@@ -268,7 +272,7 @@ export class StreetLevel {
     heads.forEach((h, i) => {
       if (items[i].type === 'veh' && items[i].slot === 0) { q.setFromAxisAngle(V(0, 1, 0), h.dir); M.compose(V(h.p.x, h.p.y, h.p.z), q, V(1, 1, 1)); hm.setMatrixAt(hi++, M); }
     });
-    hm.count = hi; hm.computeBoundingSphere(); this.scene.add(hm);
+    hm.count = hi; hm.computeBoundingSphere(); this.tiles.add(hm);
     const lamp = new THREE.CircleGeometry(0.11, 10).translate(0, 0, 0.28);
     const lm = new THREE.InstancedMesh(lamp, new THREE.MeshBasicMaterial({ color: 0xffffff }), heads.length);
     heads.forEach((h, i) => { q.setFromAxisAngle(V(0, 1, 0), h.dir); M.compose(h.p, q, V(1, 1, 1)); lm.setMatrixAt(i, M); lm.setColorAt(i, new THREE.Color(0.1, 0.1, 0.1)); });
@@ -321,7 +325,7 @@ export class StreetLevel {
     void r; void grey;
     const m = new THREE.Mesh(gb.build(), this.frameMat); m.castShadow = true;
     const pm = new THREE.Mesh(plates.build(), this.plateMat);
-    this.scene.add(m, pm);
+    this.tiles.add(m, pm);
   }
   // LandsD footbridge centrelines → covered elevated walkways (deck height is assumed; the 2D network has no levels)
   private buildBridges() {
@@ -348,7 +352,7 @@ export class StreetLevel {
     }
     if (gb.empty) return;
     const m = new THREE.Mesh(gb.build(), this.frameMat); m.castShadow = true; m.receiveShadow = true; m.name = 'footbridges';
-    this.scene.add(m);
+    this.tiles.add(m);
   }
   private plate(gb: GeoBuilder, c: THREE.Vector3, dir: number, w: number, h: number, cell: AtlasCell) {
     const ux = Math.cos(dir) * w / 2, uz = Math.sin(dir) * w / 2;
@@ -546,6 +550,7 @@ export class StreetLevel {
   // ---------------------------------------------------------------- per frame
   update(dt: number, cam: THREE.Vector3) {
     const night = shared.uNight.value;
+    this.tiles.update(cam, this.city.viewDist);
     this.signals.update(shared.uTime.value);
     this.signMat.emissiveIntensity = 0.25 + 1.05 * night;
     this.vertSignMat().emissiveIntensity = 0.22 + 0.8 * night;
@@ -571,10 +576,12 @@ export class StreetLevel {
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
     // move the small pool of real point lights to the lamps nearest the camera (night only)
-    if (night > 0.3) {
+    this.lampT -= 1;
+    if (night > 0.3 && this.lampT <= 0) {
+      this.lampT = 10;
       const near = this.lampPos.map((p, i) => [p.distanceToSquared(cam), i] as [number, number]).sort((a, b) => a[0] - b[0]).slice(0, this.lights.length);
       near.forEach(([, i], k) => { const L = this.lights[k]; L.position.copy(this.lampPos[i]).add(V(0, 8.2, 0)); L.intensity = 60 * night; });
-    } else this.lights.forEach(l => (l.intensity = 0));
+    } else if (night <= 0.3) this.lights.forEach(l => (l.intensity = 0));
     void dt;
   }
 }

@@ -72,7 +72,8 @@ export class Hud {
     const pad = 40, s = Math.min((W - pad * 2) / this.base.width, (H - pad * 2 - 30) / this.base.height);
     const ox = W / 2, oz = H / 2 + 10;
     ctx.save(); ctx.translate(ox, oz); ctx.scale(s, s);
-    ctx.drawImage(this.base, -this.base.width / 2, -this.base.height / 2);
+    ctx.translate(-(this.bx0 + this.base.width / 2), -(this.bz0 + this.base.height / 2));
+    ctx.drawImage(this.base, this.bx0, this.bz0);
     if (this.searchArea) { ctx.fillStyle = 'rgba(255,45,85,0.18)'; ctx.strokeStyle = 'rgba(255,80,110,0.8)'; ctx.lineWidth = 2 / s; ctx.beginPath(); ctx.arc(this.searchArea.x, this.searchArea.z, this.searchArea.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
     for (const b of this.blips) {
       ctx.fillStyle = b.color; const r = (b.size ?? 3.5) * 1.3 / s;
@@ -84,7 +85,7 @@ export class Hud {
     ctx.beginPath(); ctx.moveTo(0, -11); ctx.lineTo(8, 8); ctx.lineTo(0, 4); ctx.lineTo(-8, 8); ctx.closePath(); ctx.stroke(); ctx.fill();
     ctx.restore();
     ctx.fillStyle = '#fff'; ctx.font = '700 15px system-ui'; ctx.textAlign = 'left';
-    ctx.fillText('旺角 MONG KOK   ▲ N', pad, 30);
+    ctx.fillText('九龍 KOWLOON   ▲ N', pad, 30);
     ctx.font = '13px system-ui'; ctx.fillStyle = 'rgba(255,255,255,.75)';
     let lx = pad + 200;
     for (const [sym, col, txt] of [['■', '#ff3e8a', 'jobs'], ['●', '#ffd23f', 'target'], ['●', '#ff3040', 'police'], ['', '', 'M or Esc to close']] as const) {
@@ -126,21 +127,37 @@ export class Hud {
     if (this.fullMap) this.drawFull();
     if (this.jobsOpen && Math.floor(this.g.t * 2) !== Math.floor((this.g.t - dt) * 2)) this.renderJobs();
   }
+  /** base map origin: world (x, z) is pixel (x - bx0, z - bz0), 1 px = 1 m */
+  private bx0 = 0; private bz0 = 0;
   private renderBase() {
-    // 1 px = 1 m district map (buildings, sidewalks, roads) used by the minimap
     const meta = this.g.c.meta;
-    const W = meta.half[0] * 2 + 200, H = meta.half[1] * 2 + 200;
+    const [x0, z0, x1, z1] = meta.bounds ?? [-meta.half[0], -meta.half[1], meta.half[0], meta.half[1]];
+    this.bx0 = x0 - 100; this.bz0 = z0 - 100;
+    const W = Math.ceil(x1 - x0 + 200), H = Math.ceil(z1 - z0 + 200);
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     const x = c.getContext('2d')!;
-    x.fillStyle = '#2b2f38'; x.fillRect(0, 0, W, H);
-    const ox = W / 2, oz = H / 2;
-    for (const ch of this.g.c.city.chunks.values()) {
-      x.fillStyle = '#5a5f6a';
-      for (const r of ch.data?.sw ?? []) { x.beginPath(); r.outer.forEach((p, i) => i ? x.lineTo(p[0] + ox, p[1] + oz) : x.moveTo(p[0] + ox, p[1] + oz)); x.fill(); }
-      x.fillStyle = '#11141a';
-      for (const b of ch.data?.b ?? []) { x.beginPath(); b.p.forEach((p, i) => i ? x.lineTo(p[0] + ox, p[1] + oz) : x.moveTo(p[0] + ox, p[1] + oz)); x.fill(); }
-    }
+    x.fillStyle = '#1b1e25'; x.fillRect(0, 0, W, H);
+    const ox = -this.bx0, oz = -this.bz0;
+    const poly = (pts: [number, number][]) => { x.beginPath(); pts.forEach((p, i) => i ? x.lineTo(p[0] + ox, p[1] + oz) : x.moveTo(p[0] + ox, p[1] + oz)); x.closePath(); };
+    if (meta.playable) { x.fillStyle = '#2b2f38'; poly(meta.playable); x.fill(); }
+    x.fillStyle = '#163a5c'; for (const w of meta.water ?? []) { poly(w); x.fill(); }
+    // roads for the whole map straight away; blocks are painted in as they stream
+    const R = this.g.c.roads;
+    x.strokeStyle = '#3d424e'; x.lineCap = 'round';
+    for (const w of R.ways) { x.lineWidth = Math.max(5, w.lanes * 3.2); x.beginPath(); w.nodes.forEach((n, i) => { const p = R.nodes[n]; if (p) i ? x.lineTo(p[0] + ox, p[1] + oz) : x.moveTo(p[0] + ox, p[1] + oz); }); x.stroke(); }
+    if (meta.edge) { x.strokeStyle = 'rgba(255,190,60,.55)'; x.lineWidth = 3; for (const e of meta.edge) if (!e[4]) { x.beginPath(); x.moveTo(e[0] + ox, e[1] + oz); x.lineTo(e[2] + ox, e[3] + oz); x.stroke(); } }
+    this.baseCtx = x;
+    for (const ch of this.g.c.city.chunks.values()) if (ch.data) this.paintChunk(ch);
     return c;
+  }
+  private baseCtx!: CanvasRenderingContext2D;
+  paintChunk(ch: { data?: { sw: { outer: [number, number][] }[]; b: { p: [number, number][] }[] } }) {
+    const x = this.baseCtx; if (!x || !ch.data) return;
+    const ox = -this.bx0, oz = -this.bz0;
+    x.fillStyle = '#5a5f6a';
+    for (const r of ch.data.sw) { x.beginPath(); r.outer.forEach((p, i) => i ? x.lineTo(p[0] + ox, p[1] + oz) : x.moveTo(p[0] + ox, p[1] + oz)); x.fill(); }
+    x.fillStyle = '#11141a';
+    for (const b of ch.data.b) { x.beginPath(); b.p.forEach((p, i) => i ? x.lineTo(p[0] + ox, p[1] + oz) : x.moveTo(p[0] + ox, p[1] + oz)); x.fill(); }
   }
   private drawMap() {
     const ctx = this.mapCtx, W = this.map.width;
@@ -154,7 +171,7 @@ export class Hud {
     // camera looks along -(sin yaw, cos yaw); rotating by yaw puts that direction at the top
     ctx.rotate(yaw);
     ctx.scale(scale, scale);
-    ctx.drawImage(this.base, -p.x - this.base.width / 2, -p.z - this.base.height / 2);
+    ctx.drawImage(this.base, this.bx0 - p.x, this.bz0 - p.z);
     if (this.searchArea) {
       ctx.fillStyle = 'rgba(255,45,85,0.18)'; ctx.strokeStyle = 'rgba(255,80,110,0.8)'; ctx.lineWidth = 2 / scale;
       ctx.beginPath(); ctx.arc(this.searchArea.x - p.x, this.searchArea.z - p.z, this.searchArea.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();

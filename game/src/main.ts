@@ -22,7 +22,7 @@ async function boot() {
   setLoad(0.05, 'Starting physics…');
   const phys = new Physics();
   await phys.init();
-  setLoad(0.1, 'Loading Mong Kok map data (LandsD + OpenStreetMap)…');
+  setLoad(0.1, 'Loading Kowloon map data (LandsD + OpenStreetMap)…');
   const [meta, roads, foot, sky] = await Promise.all([loadMeta(), loadRoads(), loadFootways(), loadSkyline()]);
   const quality = (params.get('q') as Quality) || (localStorage.getItem('nh-quality') as Quality) || 'medium';
 
@@ -33,20 +33,24 @@ async function boot() {
   const skyObj = new Sky(scene, R.renderer);
 
   // street base: asphalt everywhere, sidewalks/buildings sit on top
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400, 1, 1).rotateX(-Math.PI / 2), asphaltMaterial());
+  const [bx0, bz0, bx1, bz1] = meta.bounds ?? [-435, -360, 435, 360];
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(bx1 - bx0 + 2400, bz1 - bz0 + 2400, 1, 1).rotateX(-Math.PI / 2), asphaltMaterial());
+  ground.position.set((bx0 + bx1) / 2, 0, (bz0 + bz1) / 2);
   ground.receiveShadow = true;
   scene.add(ground);
-  const skyline = buildSkyline(sky);
+  const skyline = buildSkyline(sky.filter(b => !b.c));
   scene.add(skyline);
 
-  const city = new City(meta, phys);
+  const city = new City(meta, phys, sky);
   city.viewDist = QUALITY[quality].viewDist;
   scene.add(city.root);
-  await city.loadAllData(f => setLoad(0.1 + f * 0.6, 'Streaming 100 m blocks…'));
+  // only the blocks around where the player starts; everything else streams in on approach
+  let start = new THREE.Vector3(8, 0.2, 14);
+  try { const sv = JSON.parse(localStorage.getItem('nh-save') || 'null'); if (sv?.pos) start = new THREE.Vector3(sv.pos[0], 0.2, sv.pos[1]); } catch { /* no save */ }
+  await city.loadAround(start, city.viewDist + 120, f => setLoad(0.1 + f * 0.6, 'Streaming 100 m blocks…'));
 
   const input = new Input(canvas);
-  const start = new THREE.Vector3(8, 0.2, 14);
-  const player = new Player(phys, scene, start);
+  const player = new Player(phys, scene, new THREE.Vector3(8, 0.2, 14));
   const cam = new OrbitCam(camera, phys);
   const game = new Game({ scene, camera, R, phys, city, meta, roads, foot, sky: skyObj, input, player, cam });
   setLoad(0.75, 'Building streets, shops and signs…');

@@ -21,7 +21,7 @@ export class Physics {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = 1 / 60;
     const ground = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-    this.world.createCollider(RAPIER.ColliderDesc.cuboid(2000, 0.5, 2000).setTranslation(0, -0.5, 0).setFriction(1.0)
+    this.world.createCollider(RAPIER.ColliderDesc.cuboid(3000, 0.5, 3600).setTranslation(140, -0.5, 1300).setFriction(1.0)
       .setCollisionGroups(groups(G.WORLD, 0xffff)), ground);
   }
   // Separate, simplified collision prisms per chunk (never the render meshes).

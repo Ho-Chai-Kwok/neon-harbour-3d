@@ -1,6 +1,6 @@
-# Neon Harbour: Mong Kok
+# Neon Harbour: Kowloon
 
-An original open-world game in a realistic Mong Kok, Hong Kong, playable in the browser.
+An original open-world game in a realistic Kowloon, Hong Kong (Mong Kok, Yau Ma Tei, Jordan and Tsim Sha Tsui down to Victoria Harbour), playable in the browser.
 
 **Play:** https://ho-chai-kwok.github.io/neon-harbour-3d/
 

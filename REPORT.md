@@ -97,6 +97,33 @@ Not done here: steps 3–5 of the report (danger and purpose, a bigger map, new 
 | Getaway still hard | Police cars are only spawned or re-placed around where they last saw you, never around a hidden player | Escaping 220 m out of sight cleared 3 stars at 6 of 6 spots in 45–86 s, no arrests |
 | No pause on job list or map | Game clock, police, traffic and timers stop while either is open | Clock and police cars frozen with M or J open, resume on close |
 
+## Kowloon update (24 December 2026)
+
+**Still-to-fix table from the 22:21 retest**
+
+| Problem | Fix | Checked |
+|---|---|---|
+| Police interrupt Turf War | Police are cleared and held back (crimes don't raise the level) from the first wave until the last attacker is down | Gunfire and kills during the fight: 0 stars throughout; a kill afterwards gives 2 stars as normal |
+| Police can't finish near Soy Street | That spot is in the pedestrian streets, 40–50 m from the nearest road. Patrol cars now drop officers when they reach the closest road point; officers route along the pavements (A* over the footway network, which is now properly joined up: 1 main piece instead of 820) and walk through arcades; arrest works at arm's reach regardless of sight line | At (150, 90): 1 star ended in arrest (80 s), 3 stars and 5 stars ended in death (57–70 s and 43–53 s) |
+| Gun in the left hand | The rig's "right" arm was the character's left; weapons and the aim pose now use the correct arm | Pistol sits 0.27 m to the character's right while aiming |
+
+**Bigger map:** the playable area now runs from Mong Kok south through Yau Ma Tei and Jordan to the Tsim Sha Tsui
+waterfront: about 1.24 km × 3.26 km (4 km², 476 blocks of 100 m, 5,176 LandsD buildings, 71 km of drivable road,
+one connected network).
+
+**Loading on approach:** only the blocks within view distance of the start are downloaded before play (77 of 476);
+the rest stream in nearest-first as you move. Beyond the detail range each 300 m tile shows simplified buildings so
+the city never ends in empty ground. Street furniture and markings are split into 150 m tiles and hidden past view
+distance.
+
+**Map edge:** solid walls along the land edge with an on-screen "Edge of the map" warning; a sea wall with railings
+along the harbour; animated water out to a far shore of generic towers and hills. The minimap and full map show the
+whole area (roads straight away, buildings as they load), the water and the edge.
+
+**Not done yet:** Central and the cross-harbour tunnel; most streets south of Mong Kok are guessed two-way
+centrelines (no OpenStreetMap lanes or one-way data there yet); bus stops and OSM signal positions only exist in
+Mong Kok (signals elsewhere come from LandsD signalised crossings).
+
 ## Known limitations (honest)
 
 - The official LandsD 3D Visualisation Map glTF (textured buildings) and the LandsD 3D Tiles API could not be reached from the build environment, so sheet IDs were **not** looked up and buildings are extruded from real footprints and heights with procedural facades. If you download the right sheets yourself, `scripts/build_district.py` is the place to swap them in.

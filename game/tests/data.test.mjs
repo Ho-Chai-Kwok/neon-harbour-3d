@@ -79,3 +79,13 @@ test('drivable road network is one connected piece (isolated fragments are flagg
   const iso = roads.ways.filter((w) => w.isolated).length;
   assert.ok(iso / roads.ways.length < 0.25, `${iso} of ${roads.ways.length} road pieces are isolated`);
 });
+
+test('map edge: playable outline, walls and harbour exist; chunks cover Mong Kok to Tsim Sha Tsui', () => {
+  assert.ok(Array.isArray(meta.playable) && meta.playable.length > 10, 'no playable outline');
+  assert.ok(meta.edge.length > 20 && meta.edge.some((e) => e[4] === 1), 'no coast edge');
+  assert.ok(meta.water.length >= 1, 'no harbour');
+  const [x0, z0, x1, z1] = meta.bounds;
+  assert.ok(z1 - z0 > 3000 && x1 - x0 > 1000, 'map is too small');
+  const zs = meta.chunks.map((k) => +k.split('_')[1]);
+  assert.ok(Math.max(...zs) * meta.chunk > 2800, 'chunks do not reach the harbour');
+});
