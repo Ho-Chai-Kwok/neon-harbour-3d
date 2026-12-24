@@ -25,9 +25,11 @@ export interface Meta {
 export interface RoadWay { cls: string; lanes: number; oneway: boolean; name: string; tc: string; nodes: string[]; isolated?: boolean }
 export interface Roads { nodes: Record<string, V2>; ways: RoadWay[]; signals: V2[] }
 
+declare const __DATA_VERSION__: string;
 const base = './data/';
+const ver = typeof __DATA_VERSION__ !== 'undefined' ? __DATA_VERSION__ : 'dev';
 async function j<T>(p: string): Promise<T> {
-  const r = await fetch(base + p);
+  const r = await fetch(`${base}${p}?v=${ver}`);
   if (!r.ok) throw new Error(`Failed to load ${p}: ${r.status}`);
   return r.json() as Promise<T>;
 }
